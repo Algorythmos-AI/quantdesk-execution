@@ -265,7 +265,7 @@ get it in half a second clears nothing; a stop is written without it and then wr
   suspends the next one, and the old yes still stands. The page `AUTO_SUSPEND_UNWRITTEN` is the one sign.
 - **On the first automatic night, someone removes a trade file or the `trades` folder while the service runs.** The one
   entry of that night is counted from those files, so a second one would pass. The service itself never removes either.
-  Without `auto-arm-first-night` nothing is let through: a missing file counts as `pending`, and the one entry holds.
+  Without `auto-arm-first-night` nothing is let through: a missing file counts as `pending`, and one entry a night holds.
 
 After either of the first two (`AUTO_NIGHT_UNWRITABLE`, `AUTO_MARK_UNWRITABLE` or `AUTO_SUSPEND_UNWRITTEN`): withdraw
 the standing yes at the console first, then free the disk, then restart if needed, and give the yes again when all is
@@ -305,7 +305,7 @@ The 16:45 job judges the first automatic night (`auto_night` in its log), and on
 (a half day's too; with no calendar after 16:00 New York). Run by hand before that it judges nothing and writes nothing
 about the night (`judged: false`, `SESSION_NOT_OVER`). A record still in force after the close was not seen to its end by
 the service: not clean (`NIGHT_NOT_ENDED`). After a clean first night its limits (one entry, one contract) still hold to
-the end of that New York day. A night that is not clean writes
+the end of that New York day, and on every later night until you take them off (below). A night that is not clean writes
 `auto-arm-suspended` with `AUTO_NIGHT_NOT_CLEAN` (a file already there keeps its own `code`) and pages
 `AUTO_NIGHT_NOT_CLEAN` once that day, as a notice: nothing is armed or open because of it. Its `reasons` are in that log
 line, listed below.
@@ -332,6 +332,33 @@ and nothing is paged or suspended, because it is no fault.
 
 If the service restarts after your disarm and before it has read it, it finds the arming in force on its own record: that
 is a restart under an automatic arming, a fault as ever (`AUTO_RESTART`), and the night is not clean.
+
+### One entry a night, also after a clean first night
+
+Accepted by the owner on 26 December 2026: one entry a night, every night, until he takes it off.
+
+**One entry a night**, of one contract, on every automatic night, also after a clean first night, until you take the cap off.
+Not one at a time: after the first entry, filled, sold, withdrawn or never found at the broker, every
+other one is refused with `AUTO_FIRST_NIGHT_ONE_ENTRY` to the end of that New York day, across a restart too.
+
+- **Where:** `/srv/quantdesk/policy/auto-arm-cap` on the host, the one word `off` in it. The folder is yours: root writes
+  it, with your `sudo`, and the order service sees it read-only. The order service never writes the file; the api and the
+  engines do not have the folder.
+- **Take it off:** `echo off | sudo install -m 0644 -o root -g root /dev/stdin /srv/quantdesk/policy/auto-arm-cap`
+- **Put it back:** `sudo rm /srv/quantdesk/policy/auto-arm-cap`
+- **When:** the file is asked as the arming is taken, so it counts from the **next** automatic arming, never in the middle
+  of a night. Put back, the cap holds at once. `capped` in the data folder's `auto-arm-night` says how tonight was taken.
+- **In doubt it stays on:** no file, an empty one, any other word, a link, no plain file, a file or a folder the service
+  cannot read.
+- It lifts nothing before a first night has passed, and nothing on that night's own day. It changes no verdict: what is
+  judged, what makes a night not clean and what then stays off are the same with it and without it.
+- **Going back to an order service from before this cap:** it reads the night's record, but knows no cap after a clean first
+  night: from the next automatic arming on it takes more than one entry. Withdraw the standing yes first.
+- **It does not cover an arming you make by hand.** There your own figures hold (positions, budget, loss for a trade and
+  for the day), and the engine's own limits. The order service counts the positions the broker shows for the most
+  positions, not an entry that still works, so what keeps the engine to one at a time is the engine itself.
+- **The rehearsal's evidence does not show it:** `auto_first_night` with `passed` says that a first night was clean. It does
+  not say that the cap is off.
 
 The reasons of a night that is not clean:
 

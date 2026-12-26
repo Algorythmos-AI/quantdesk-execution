@@ -23815,6 +23815,7 @@ BREAKS += [
 # Automatic arming, the order service's side (`quantdesk_execution.auto_arm`): each guard of the chain, broken in its
 # own module and shown red by a module test (none of these needs the gateway's hooks)
 AM, AC, AF = "unit/test_auto_arm_marker.py", "unit/test_auto_arm_confirm.py", "unit/test_auto_arm_first_night.py"
+ACP = "unit/test_auto_arm_cap.py"
 AT, AH, AW = "unit/test_auto_arm_take.py", "unit/test_auto_arm_chain.py", "unit/test_auto_arm_word.py"
 AUS, AFV = "unit/test_auto_arm_suspended.py", "unit/test_auto_arm_flat_view.py"
 AG, AO, AN = "unit/test_auto_arm_gateway.py", "unit/test_auto_arm_holes.py", "unit/test_auto_arm_wiring.py"
@@ -25155,7 +25156,135 @@ BREAKS += [
         f"{AH}::test_chain_a_first_night_passed_today_still_holds_its_limits_for_the_whole_day",
         "auto_arm/chain.py",
         "the one contract ends with the verdict, on the same day",
-        ("first_night.capped(self.data_dir, self._today(self.now()))", "first_night.pending(self.data_dir)"),
+        ("self._capped(self._night, self._today(self.now()))", "first_night.pending(self.data_dir)"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_after_a_clean_first_night_a_night_still_takes_one_entry[working-options_clone]",
+        "auto_arm/first_night.py",
+        "a clean first night alone ends the one entry a night",
+        ('if doc.get("state") != PASSED or not lifted(data_dir):', 'if doc.get("state") != PASSED:'),
+    ),
+    b(
+        "AUTOARM",
+        f"{AF}::test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed",
+        "auto_arm/first_night.py",
+        "the owner's word takes the cap off before any night has passed",
+        ('if doc.get("state") != PASSED or not lifted(data_dir):', "if not lifted(data_dir):"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_a_file_that_is_no_plain_readable_file_leaves_it_on[no_list]",
+        "auto_arm/first_night.py",
+        "the owner's file counts in a folder that cannot be listed",
+        ("        if folder / CAP_FILE not in folder.iterdir():\n            return False\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_a_file_that_is_no_plain_readable_file_leaves_it_on[link]",
+        "auto_arm/first_night.py",
+        "a link takes the cap off",
+        (" | os.O_NOFOLLOW", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_a_pipe_nobody_writes_to_is_not_waited_for",
+        "auto_arm/first_night.py",
+        "an entry waits for ever on a pipe in the place of the owner's file",
+        (" | os.O_NONBLOCK", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_a_file_that_is_no_plain_readable_file_leaves_it_on[pipe]",
+        "auto_arm/first_night.py",
+        "a pipe takes the cap off",
+        ("plain = stat.S_ISREG(os.fstat(fd).st_mode)", "plain = True"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_a_file_that_is_no_plain_readable_file_leaves_it_on[unreadable]",
+        "auto_arm/first_night.py",
+        "an owner's file that cannot be read raises",
+        (
+            "    except OSError:\n        return False\n    return len(raw)",
+            "    except FileNotFoundError:\n        return False\n    return len(raw)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_any_other_word_leaves_it_on[text7]",
+        "auto_arm/first_night.py",
+        "the owner's file is judged by its beginning",
+        ("len(raw) <= MAX_BYTES and raw.strip()", "raw.strip()"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_any_other_word_leaves_it_on[cap off]",
+        "auto_arm/first_night.py",
+        "any text with the word in it takes the cap off",
+        ("raw.strip() == CAP_OFF", "CAP_OFF in raw"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_a_nights_record_that_does_not_say_lifted_is_capped[missing]",
+        "auto_arm/night.py",
+        "a night's record that says nothing of the cap is a lifted one",
+        ('doc.get("capped", True) is not False', 'doc.get("capped", False) is not False'),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_a_lifted_night_is_not_called_capped_after_a_restart",
+        "auto_arm/night.py",
+        "the night's record does not keep that the cap was off",
+        ('        "capped": night.capped,\n', ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_the_owners_file_counts_from_the_next_arming_on",
+        "auto_arm/chain.py",
+        "the owner's file is never asked when an arming is taken",
+        ("                capped=first_night.capped(self.data_dir, dt.date.fromisoformat(p.ny_date)),\n", ""),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_the_owners_file_counts_from_the_next_arming_on",
+        "auto_arm/chain.py",
+        "the owner's file counts in the middle of a night",
+        (
+            "return n.capped or first_night.capped(self.data_dir, today)",
+            "return first_night.capped(self.data_dir, today)",
+        ),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_the_owners_file_counts_from_the_next_arming_on",
+        "auto_arm/chain.py",
+        "the owner's file taken away leaves the cap off",
+        ("return n.capped or first_night.capped(self.data_dir, today)", "return n.capped"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_the_owners_file_counts_from_the_next_arming_on",
+        "auto_arm/chain.py",
+        "an entry asks the owner's file and not the night's record",
+        ("if self._capped(self._night, today) and", "if first_night.capped(self.data_dir, today) and"),
+    ),
+    b(
+        "AUTOARM",
+        f"{ACP}::test_cap_a_restart_in_the_same_night_does_not_free_the_entry[True]",
+        "auto_arm/chain.py",
+        "after a restart the owner's file frees the night's entry",
+        ("if self._capped(n, today) and", "if first_night.capped(self.data_dir, today) and"),
+    ),
+    b(
+        "AUTOARM",
+        f"{AH}::test_chain_first_night_one_contract",
+        "auto_arm/chain.py",
+        "the quantity asks the owner's file and not the night's record",
+        (
+            "self._capped(self._night, self._today(self.now()))",
+            "first_night.capped(self.data_dir, self._today(self.now()))",
+        ),
     ),
     b(
         "AUTOARM",

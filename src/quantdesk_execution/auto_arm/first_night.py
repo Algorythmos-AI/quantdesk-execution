@@ -1,4 +1,5 @@
-"""The first automatic night: a one-contract test with one trade at most.
+"""The first automatic night: a one-contract test with one trade at most, and the same limits on every automatic night
+after it until the owner takes them off.
 
 `auto-arm-first-night` in the data folder holds `{"state": "pending" | "passed", "ny_date": ..., "ts": ...}`. It is `passed`
 only once the end-of-day judgement found a clean automatic night with a trade (`clean.py`); `ny_date` is that night. No
@@ -6,7 +7,14 @@ file, a file that cannot be read, and anything that is not exactly `passed` are 
 a doubt. Nor on the first night's own day: the limits hold (`capped`) until the New York day after it, whatever the file
 says by then.
 
-While they hold and the arming is the automatic one: quantity 1 at most (`cap`), and one entry for the day.
+A clean first night alone lifts nothing (accepted by the owner on 26 December 2026). The limits, one entry a night (not one
+at a time) of one contract, stay until his own file `policy/auto-arm-cap` holds the one word `off` (`lifted`). It is in his
+policy folder, which is read-only to this service; nothing here writes it. No file, any other word, a link, no plain file,
+a file or a folder that cannot be read: the limits hold. The file is asked when an arming is taken and the answer is kept
+in the night's record (`night.Night.capped`), so it counts from the next arming on. Taking the file away holds the limits
+at once.
+
+While they hold and the arming is the automatic one: quantity 1 at most (`cap`), and one entry a night.
 The day's entries are counted from the order service's own trade files, so a restart cannot forget one. A trade
 file is written before its order is sent, and is kept whatever becomes of the order: an entry that was withdrawn,
 never filled or failed at the send is still the night's one. An entry refused before a trade file exists (before
@@ -19,6 +27,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
+import stat
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Final
@@ -33,6 +43,8 @@ PENDING: Final = "pending"
 PASSED: Final = "passed"
 MAX_QTY: Final = 1
 MAX_BYTES: Final = 4096
+CAP_FILE: Final = "auto-arm-cap"  # in the owner's policy folder; read here, written by him alone
+CAP_OFF: Final = b"off"
 
 
 def _read(data_dir: Path) -> dict[str, object]:
@@ -55,11 +67,29 @@ def pending(data_dir: Path) -> bool:
     return state(data_dir) != PASSED
 
 
+def lifted(data_dir: Path) -> bool:
+    """The owner's own file takes the limits off: a plain file that can be read, in a folder that can be listed, with the
+    one word `off`. Anything else is no. Never raises and never waits (a pipe)."""
+    folder = data_dir / "policy"
+    try:
+        if folder / CAP_FILE not in folder.iterdir():
+            return False
+        fd = os.open(folder / CAP_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            plain = stat.S_ISREG(os.fstat(fd).st_mode)
+            raw = os.read(fd, MAX_BYTES + 1) if plain else b""
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    return len(raw) <= MAX_BYTES and raw.strip() == CAP_OFF
+
+
 def capped(data_dir: Path, today: dt.date) -> bool:
-    """The first night's limits hold on `today`: none has passed, or the one that did is not proven to be of an
-    earlier day. Never raises."""
+    """The first night's limits hold on `today`: none has passed, the one that did is not proven to be of an earlier
+    day, or the owner has not taken them off (`lifted`). Never raises."""
     doc = _read(data_dir)
-    if doc.get("state") != PASSED:
+    if doc.get("state") != PASSED or not lifted(data_dir):
         return True
     try:
         return dt.date.fromisoformat(str(doc.get("ny_date"))) >= today
