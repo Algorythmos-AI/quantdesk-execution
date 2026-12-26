@@ -171,12 +171,14 @@ by it. The positions are read a second time only to let such an entry go.
 
 All measured back from the session's close, so a half day moves them too (a 16:00 close gives the times below; a
 13:00 close gives 11:30, 11:45, 11:55): **14:30** no option openings; **14:45** options expiring today are flattened;
-**14:55** the gateway itself sends do-not-exercise for anything still held, and the `expiry-sweep` job (14:55, and
-11:55 for half days) is the backstop. Alpaca asks for DNE before 15:00 ET. A list of positions that does not come, or comes with
-a row that cannot be read, is a failed try (`DNE_SWEEP_BROKER_UNREADABLE`, tried again for two minutes, then
+**14:55** the gateway itself sends do-not-exercise for anything still held, and the `expiry-sweep` job (14:55, and 11:55
+for half days) is the backstop. Alpaca asks for DNE before 15:00 ET. A list of positions that does not come, or comes
+with a row that cannot be read, is a failed try (`DNE_SWEEP_BROKER_UNREADABLE`, tried again for two minutes, then
 `DNE_SWEEP_FAILED`); what it does show and our own trades with lots held are instructed all the same (DNE-1), a refused
-one again after ten seconds. Limit: an instruction the broker refuses or loses is only paged; whether an instructed
-contract can still be sold its pages do not say.
+one again after ten seconds. The list is a routine call and may be refused by our own call budget while a close is tried
+again and again; the instruction is a protective one. Limit: with just the calls one close needs left, it takes one of
+them, and a close asked right after goes out under a minute later, its stop resting until then. Limit: an instruction
+the broker refuses or loses is only paged; whether an instructed contract can still be sold its pages do not say.
 
 ## 4. Option deliveries (E14): protected, sold by the owner, at the session's end, or when no stop can be rested
 

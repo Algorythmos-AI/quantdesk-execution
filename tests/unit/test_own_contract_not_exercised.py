@@ -9,15 +9,17 @@ from __future__ import annotations
 import datetime as dt
 import itertools
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from quantdesk_core.clock import ET, Calendar
 
 from doubles.night import NightRig
+from doubles.real_reads import RealReads
 from doubles.rig import OCC
 from quantdesk_execution import jobs
 from quantdesk_execution.broker.base import BrokerRejected
+from quantdesk_execution.broker.budget import BudgetExhausted, Pool
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import AssetClass
 from unit.test_own_row_unread import BAD, FOREIGN, Wire, our_sells
@@ -268,3 +270,109 @@ def test_dne1_in_a_usual_day_the_last_try_lies_before_three(tmp_path: Path, monk
     until(r, 15, 5, 0)
     times = [dt.datetime.fromtimestamp(x, ET).time() for x in asked]
     assert min(times) >= dt.time(14, 55) and max(times) <= dt.time(14, 57, 2) and "DNE_SWEEP_FAILED" in r.pages
+
+
+# ---- our own call budget is used up (a healthy broker; the list is refused by our own limit) ------------------------
+def spent(r: NightRig, left: int) -> RealReads:
+    """14:54:56 with every routine call used and `left` protective ones. The instruction is charged as the adapter
+    charges it: a protective call."""
+    net = RealReads(r)
+    net._charge("do_not_exercise", lambda _contract: "protect")
+    at(r, 14, 53, 56)
+    polls(r, 60, every=2.0)
+    drain(net, left)
+    return net
+
+
+def drain(net: RealReads, left: int) -> None:
+    now = net.r.clock().timestamp()
+    for pool, keep in (("routine", 0), ("protect", left)):
+        for _ in range(net.budget._w[pool].free(now) - keep):
+            net.budget.take(cast(Pool, pool))
+
+
+def seconds_to_flat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left: int, sweep: bool) -> tuple[int, float]:
+    """The instructions sent by 14:55:02 and the seconds a kill 3 of then takes to be flat; our stop rests until its
+    sale begins."""
+    r, _, _ = held(tmp_path / str(sweep))
+    r.fill_sells_when_sleeping(OCC)
+    with monkeypatch.context() as m:
+        m.setattr(type(r.gw), "_expiry_rules", lambda _gw: None)
+        if not sweep:
+            m.setattr(type(r.gw), "_dne_rules", lambda _gw: None)
+        spent(r, left)
+        until(r, 14, 55, 2)
+        told, start = len(r.b.dne), r.clock()
+        r.kill(3, ENGINE)
+        while r.b.held_qty(OCC):
+            assert r.b.resting_stops(OCC) and (r.clock() - start).total_seconds() < 120
+            polls(r, 2, every=2.0)
+        assert len(r.b.dne) == told
+        return told, (r.clock() - start).total_seconds()
+
+
+@pytest.mark.parametrize("left", [1, 2, 4, 8, 12])
+def test_dne1_with_no_routine_call_left_it_is_sent_once_and_the_close_is_as_soon(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, left: int
+) -> None:
+    told, took = seconds_to_flat(tmp_path, monkeypatch, left, sweep=True)
+    assert told == 1 and took == seconds_to_flat(tmp_path, monkeypatch, left, sweep=False)[1]
+
+
+def test_dne1_named_limit_with_just_the_calls_of_one_close_left_the_close_waits_for_the_next_minute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The instruction takes one of the calls a close needs to begin: one asked right after it goes out when the window has
+    room again, under a minute later, with the stop resting until then."""
+    told, took = seconds_to_flat(tmp_path, monkeypatch, 7, sweep=True)
+    assert told == 1 and took < 60
+    assert seconds_to_flat(tmp_path, monkeypatch, 7, sweep=False)[1] < took
+
+
+@pytest.mark.parametrize("comes_back", [False, True])
+def test_dne1_with_no_call_left_at_all_it_is_asked_again_and_a_sweep_that_never_got_one_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, comes_back: bool
+) -> None:
+    r, _, _ = held(tmp_path)
+    monkeypatch.setattr(type(r.gw), "_expiry_rules", lambda _gw: None)
+    net = spent(r, 0)
+    tries: list[float] = []
+    send = r.b.do_not_exercise
+
+    def counted(contract: str) -> None:
+        tries.append(r.clock().timestamp())
+        send(contract)
+
+    monkeypatch.setattr(r.b, "do_not_exercise", counted)
+    take, back = net.budget.take, dt.time(14, 55, 30) if comes_back else dt.time(23)
+
+    def none_free(pool: Pool = "routine") -> None:
+        if r.clock().astimezone(ET).time() < back:
+            raise BudgetExhausted(pool)
+        take(pool)
+
+    monkeypatch.setattr(net.budget, "take", none_free)
+    until(r, 14, 57, 10)
+    assert all(b - a >= 10 for a, b in itertools.pairwise(tries))
+    if comes_back:
+        assert r.b.dne == [OCC] and "DNE_SENT" in r.pages and "DNE_SWEEP_FAILED" not in r.pages
+    else:
+        assert r.b.dne == [] and len(tries) >= 10 and r.pages.count("DNE_SWEEP_FAILED") == 1
+
+
+@FAULTS
+def test_dne1_the_backstop_jobs_own_process_knows_our_trades(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """The serving gateway could send nothing; the job, a new process beside it with its own calls, reads our trades
+    from the disk and instructs, although it cannot read the list either."""
+    r, t, w = held(tmp_path)
+    unsold(r, w, fault)
+    with monkeypatch.context() as m:
+        asked = refuse(r, m)
+        polls(r, 10, every=2.0)
+        assert asked and r.b.dne == []
+    r.build(job=True)
+    assert [x.trade_id for x in r.gw.oms.active()] == [t.trade_id]
+    assert jobs.expiry_sweep(r.gw, sleep=r.clock.sleep) == jobs.FAILED
+    assert r.b.dne == [OCC]
