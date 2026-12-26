@@ -1,0 +1,20 @@
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 S4_ARRIVES=late tests/random_nights.py 50000 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 S4_ARRIVES=late tests/random_nights.py 50400 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 S4_ARRIVES=late tests/random_nights.py 50800 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 S4_ARRIVES=late tests/random_nights.py 51200 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 S4_ARRIVES=late tests/random_nights.py 60000 400 strict n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 S4_ARRIVES=late tests/random_nights.py 60400 400 strict n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 tests/random_nights.py 70000 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 tests/random_nights.py 70400 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 tests/random_nights.py 30000 400 strict n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 tests/random_nights.py 30400 400 strict n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 tests/random_nights.py 30800 400 strict n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 tests/random_nights.py 40000 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 tests/random_nights.py 40400 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 tests/random_nights.py 40800 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 S4_ARRIVES=late tests/random_price.py 50000 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 S4_ARRIVES=late tests/random_price.py 50400 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 S4_ARRIVES=late tests/random_price.py 60000 400 strict n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 tests/random_price.py 70000 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.02 tests/random_price.py 40000 400 lax n.json|n.json
+dcdac54235885012d13847b08383d7f43b8a9719|PYTHONHASHSEED=0 S4_STOPS=0.05 tests/random_price.py 30000 400 strict n.json|n.json
