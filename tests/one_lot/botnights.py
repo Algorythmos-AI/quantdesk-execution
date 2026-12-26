@@ -102,6 +102,8 @@ def night(seed, lax, tmp):
             acc_from[0] = n.at("09:47", 30) + dt.timedelta(seconds=off)
         if acc[0] == "before":  # the purchase of a healthy night is asked at 10:26:00
             acc_from[0] = n.at("10:26") + dt.timedelta(seconds=(-50, -10, -1, 1)[k] if "OFF" not in os.environ else float(os.environ["OFF"]))
+        if acc[0] == "expiry":  # the last day of the contract: the service closes at 14:45
+            shape, acc_from[0] = "flat", n.at("14:45") + dt.timedelta(seconds=(-600, -45, -3, 1)[k])
         if acc[0] == "close":
             acc_from[0] = n.at("15:50") + dt.timedelta(seconds=(-600, -45, -3, 1)[k])
         if acc[0] == "kill":
