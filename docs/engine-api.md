@@ -114,8 +114,8 @@ When one of them fails, both are tried again after 5 s, as long as the calls of 
 neither is sent, and that is no try.
 
 **After a restart**, no exit, flatten or stop is sent for a trade that was open until the broker's own order list has been
-read once (`ORDER_LIST_UNREADABLE` is paged while it cannot be; the hold ends without it only on the evidence named
-under FX-4 in docs/state-machine.md), nor for a stock trade until the broker has said what the entry's own stop filled
+read once, with a protective call when no routine one is left (RL-1; `ORDER_LIST_UNREADABLE` is paged while it cannot be;
+the hold ends without it only on the evidence named under FX-4 in docs/state-machine.md), nor for a stock trade until the broker has said what the entry's own stop filled
 (FX-1). An `exit` or `flatten` asked meanwhile is answered 202
 with `"flat": false` and nothing is sent; a `protect` is `STOP_MOVE_DEFERRED` (docs/state-machine.md, FF-1).
 

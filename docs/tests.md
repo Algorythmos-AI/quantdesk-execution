@@ -3316,3 +3316,17 @@ The journal could not take the disarm and the file that did is damaged. A restar
 - `test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start`
 - `test_fv2_after_a_disarm_a_damaged_disarm_file_and_a_restart_the_next_automatic_arming_is_refused` (unit/test_auto_arm_holes.py)
 - `test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm`
+
+## RL-1: the order list after a restart with every routine call used (unit/test_list_after_restart.py)
+
+A contract bought around a restart stood without a stop for 202 s: the list that must be read first waited for a call.
+
+- `test_rl1_a_bare_contract_has_its_stop_as_soon_as_the_old_lease_is_over`
+- `test_rl1_an_exit_and_a_kill_go_out_as_soon_as_the_old_lease_is_over`
+- `test_rl1_a_list_that_stays_unread_leaves_the_calls_of_a_close`
+- `test_rl1_a_list_cut_off_between_two_pages_was_sent_and_waits_like_any_other`
+- `test_rl1_a_list_of_two_pages_is_read_whole`
+- `test_rl1_a_cool_down_of_the_broker_does_not_hold_the_list_back`
+- `test_rl1_with_routine_calls_left_no_protective_one_is_used`
+- `test_rl1_with_the_protective_calls_down_to_the_last_two_the_list_waits_and_is_asked_at_the_next_poll`
+- `test_rl1_a_list_that_is_answered_but_not_understood_is_a_try_too`

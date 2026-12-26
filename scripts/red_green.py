@@ -28188,6 +28188,59 @@ BREAKS += [
 ]
 
 
+BREAKS += [
+    b(
+        "RL-1",
+        "unit/test_list_after_restart.py::test_rl1_a_bare_contract_has_its_stop_as_soon_as_the_old_lease_is_over",
+        "oms/manager.py",
+        "the list waits for a routine call",
+        ("orders_since(since, priority=first)", "orders_since(since)"),
+    ),
+    b(
+        "RL-1",
+        "unit/test_list_after_restart.py::test_rl1_an_exit_and_a_kill_go_out_as_soon_as_the_old_lease_is_over[kill3]",
+        "oms/manager.py",
+        "the list waits for a routine call",
+        ("orders_since(since, priority=first)", "orders_since(since)"),
+    ),
+    b(
+        "RL-1",
+        "unit/test_list_after_restart.py::test_rl1_a_list_that_stays_unread_leaves_the_calls_of_a_close[_too_many]",
+        "oms/manager.py",
+        "a list that stays unread takes a protective call at every poll",
+        ("orders_since(since, priority=first)", "orders_since(since, priority=True)"),
+    ),
+    b(
+        "RL-1",
+        "unit/test_list_after_restart.py::test_rl1_a_cool_down_of_the_broker_does_not_hold_the_list_back",
+        "oms/manager.py",
+        "a cool-down holds the list back",
+        ("orders_since(since, priority=first)", "orders_since(since)"),
+    ),
+    b(
+        "RL-1",
+        "unit/test_list_after_restart.py::test_rl1_a_list_that_is_answered_but_not_understood_is_a_try_too",
+        "oms/manager.py",
+        "an answered list is no try",
+        ("        sent = first\n", "        sent = False\n"),
+    ),
+    b(
+        "RL-1",
+        "unit/test_list_after_restart.py::test_rl1_a_list_cut_off_between_two_pages_was_sent_and_waits_like_any_other",
+        "broker/alpaca.py",
+        "a list cut off between two pages counts as not sent",
+        ('if n and pool == "priority" and', 'if n < 0 and pool == "priority" and'),
+    ),
+    b(
+        "RL-1",
+        "unit/test_list_after_restart.py::test_rl1_with_the_protective_calls_down_to_the_last_two_the_list_waits_and_is_asked_at_the_next_poll",
+        "oms/manager.py",
+        "a read refused before it was sent is a try",
+        ("sent = first and e.args[:1] not in NOT_SENT", "sent = first"),
+    ),
+]
+
+
 def main(argv: list[str]) -> int:
     out_path = None
     if argv[:1] == ["--write"]:
