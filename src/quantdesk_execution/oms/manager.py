@@ -2418,6 +2418,8 @@ class OMS:
         the lease store lost and the cut-off come, its time has run out at once."""
         leg = self._working_sell(t)
         if leg is None:
+            if t.exit_cids:  # DB-7: a sell's own answer may say what it filled, and a second closer come in this poll
+                self._book_known(t)
             return t.held <= 0
         sent = dt.datetime.fromisoformat(t.exit_sent_at) if t.exit_sent_at else self.now()
         while True:

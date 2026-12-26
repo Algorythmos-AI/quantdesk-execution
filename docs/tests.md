@@ -2507,6 +2507,13 @@ unit/test_filled_answer.py, the broker's answer to a sell already says what it f
 - `test_db7_what_a_sell_filled_in_part_by_its_answer_leaves_is_under_a_stop_or_sold`
 - `test_db7_a_sell_that_its_answer_says_ended_with_a_part_filled_leaves_the_rest_under_a_stop`
 - `test_db7_the_store_back_with_the_sale_in_the_answer_to_the_next_sell`
+- `test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out`
+- `test_db7_a_second_closer_in_the_poll_of_a_sale_finds_nothing_left_to_close`
+- `test_db7_a_second_closer_after_a_sell_that_ended_in_part_asks_for_the_rest_alone`
+- `test_db7_an_engines_exit_that_ended_in_part_leaves_the_rest_under_a_stop_at_the_next_poll`
+- `test_db7_a_second_closer_leaves_another_trade_on_the_contract_its_lot_and_its_stop`
+- `test_db7_a_second_closer_never_sells_the_lot_of_another_trade_as_its_own`
+- `test_db7_an_engines_exit_posted_again_after_a_filled_answer_is_a_duplicate_and_sells_nothing`
 
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 

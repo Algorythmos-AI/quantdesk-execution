@@ -13997,9 +13997,9 @@ BREAKS += [
     ),
     b(
         "DB-7",
-        f"{LF}::test_db7_no_stop_goes_out_after_a_sell_whose_answer_says_it_filled[kill-True-True]",
+        f"{LF}::test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out[1-True-True]",
         "risk/database_lost.py",
-        "the answer that a sell filled is booked by the next poll only",
+        "what the stream told of a sale waits for a view before it is booked",
         (
             "        oms._book_known(t)\n        if t.state not in",
             "        if t.state not in",
@@ -14007,22 +14007,62 @@ BREAKS += [
     ),
     b(
         "DB-7",
-        f"{LF}::test_db7_no_stop_goes_out_after_a_sell_whose_answer_says_it_filled[rule-False-True]",
-        "risk/database_lost.py",
+        f"{LF}::test_db7_a_second_closer_in_the_poll_of_a_sale_finds_nothing_left_to_close[kill+end-False-True-True]",
+        "oms/manager.py",
         "a sale whose answer had no price is booked by the next poll only",
         (
-            "        oms._book_known(t)\n        if t.state not in",
-            "        if all(x.avg_price for c in t.exit_cids if (x := oms.s.ob.legs.get(c))):\n            oms._book_known(t)\n        if t.state not in",
+            "            if t.exit_cids:  # DB-7",
+            "            if all(x.avg_price for c in t.exit_cids if (x := self.s.ob.legs.get(c))):  # DB-7",
         ),
     ),
     b(
         "DB-7",
-        f"{LF}::test_db7_a_sell_that_its_answer_says_ended_with_a_part_filled_leaves_the_rest_under_a_stop[True-True]",
+        f"{LF}::test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out[2-True-True]",
         "risk/database_lost.py",
-        "the stop after a part sold by its answer is for every lot",
+        "the stop after a part the stream told is for every lot",
         (
             "        oms._book_known(t)\n        if t.state not in",
             "        if t.qty == 1:\n            oms._book_known(t)\n        if t.state not in",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_second_closer_in_the_poll_of_a_sale_finds_nothing_left_to_close[kill+end-True-True-True]",
+        "oms/manager.py",
+        "the next closer of the poll does not know of a sale its answer told",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if False:  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_second_closer_in_the_poll_of_a_sale_finds_nothing_left_to_close[end+expiry-True-False-True]",
+        "oms/manager.py",
+        "a sale its answer told is booked at once only with the store lost",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if self.s.outage.lost():  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_second_closer_after_a_sell_that_ended_in_part_asks_for_the_rest_alone[kill+end-True-True-True]",
+        "oms/manager.py",
+        "the next closer asks for every lot after a sell that ended in part",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if t.qty == 1:  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_second_closer_never_sells_the_lot_of_another_trade_as_its_own[False-True]",
+        "oms/manager.py",
+        "a sold trade takes the lot of another one on the contract for its own",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if len(self.active()) == 1:  # DB-7",
         ),
     ),
     b(
@@ -20968,8 +21008,8 @@ BREAKS += [
             '                if kind == "protect":  # a stop of the trade',
         ),
         (
-            "        if leg is None:\n            return t.held <= 0\n        sent =",
-            "        if True:\n            return t.held <= 0\n        sent =",
+            "        if leg is None:\n            if t.exit_cids:",
+            "        if True:\n            if t.exit_cids:",
         ),
     ),
     b(
