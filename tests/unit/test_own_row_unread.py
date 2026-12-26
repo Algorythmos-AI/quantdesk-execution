@@ -27,7 +27,6 @@ from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import RateBudget
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.trades import Trade
-from quantdesk_execution.types import AssetClass
 from unit.test_t1_t2_exit_and_restart import ENGINE, exit_intent, option_entry, polls
 
 POLL_S = 2.0
@@ -82,7 +81,7 @@ class Wire:
                 "qty_available": str(p.qty_available),
                 "avg_entry_price": str(p.avg_entry_price),
                 "current_price": str(p.current_price),
-                "asset_class": "us_option" if p.asset_class is AssetClass.OPTION else "us_equity",
+                "asset_class": str(p.asset_class),
             }
             for p in self.held()
         ]

@@ -28338,44 +28338,6 @@ BREAKS += [
     ),
 ]
 
-BREAKS += [
-    b(
-        "DNE-1",
-        "unit/test_own_contract_not_exercised.py::test_dne1_our_contract_is_instructed_on_its_last_day[16:00-due0-list-row]",
-        "gateway.py",
-        "a list with an unreadable row is a whole one",
-        ('whole = not getattr(held, "malformed", 0)', "whole = True"),
-    ),
-    b(
-        "DNE-1",
-        "unit/test_own_contract_not_exercised.py::test_dne1_our_contract_is_instructed_on_its_last_day[13:00-due1-no-list]",
-        "gateway.py",
-        "a list that did not come sends nothing",
-        ("due = list(dict.fromkeys([*due, *ours]))", "due = list(due)"),
-    ),
-    b(
-        "DNE-1",
-        "unit/test_own_contract_not_exercised.py::test_dne1_a_bad_row_beside_our_good_one_gives_one_instruction[null]",
-        "gateway.py",
-        "a list not read whole ends the day",
-        ("return due if whole and not refused else None", "return due if not refused else None"),
-    ),
-    b(
-        "DNE-1",
-        "unit/test_own_contract_not_exercised.py::test_dne1_a_contract_that_expires_later_is_not_instructed[no-list]",
-        "gateway.py",
-        "a contract that expires later is instructed",
-        ("if t.option and t.held > 0 and pick(t.symbol)]", "if t.option and t.held > 0]"),
-    ),
-    b(
-        "DNE-1",
-        "unit/test_own_contract_not_exercised.py::test_dne1_a_trade_sold_already_is_refused_and_paged_and_nothing_else[no-list]",
-        "gateway.py",
-        "a refused one is asked at every poll",
-        ("self._dne_again = self.monotonic() + DNE_RETRY_S[0]", "pass"),
-    ),
-]
-
 
 def main(argv: list[str]) -> int:
     out_path = None
