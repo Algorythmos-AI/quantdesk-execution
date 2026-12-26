@@ -65,7 +65,7 @@ class NetRig(Rig):
             SecretStr("k"), SecretStr("s"), Environment.PAPER, account_check=lambda _n: [],
             transport=httpx.MockTransport(self.answer), monotonic=mono, sleep=self.clock.sleep, budget=self.budget,
         )
-        real._verified = True
+        real._verified = not getattr(self, "new_process", False)  # a restarted service has read no account yet
         self.real = real
         self.b = real  # type: ignore[assignment]
         try:

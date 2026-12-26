@@ -44,15 +44,12 @@ ID|ACC=kill:60:none tests/botnights.py 0 8 strict 11:15
 ID|ACC=kill:60:none tests/botnights.py 8 8 strict 11:15
 ID|ACC=kill:60:slow tests/botnights.py 0 8 strict 11:15
 ID|ACC=kill:60:slow tests/botnights.py 8 8 strict 11:15
-ID|ACC=restart:60:slow tests/botnights.py 0 8 strict 11:15
 ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:slow tests/botnights.py 0 4 strict 16:06
 ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:slow tests/botnights.py 4 4 strict 16:06
 ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:slow tests/botnights.py 8 4 strict 16:06
 ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:none tests/botnights.py 0 4 strict 16:06
 ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:none tests/botnights.py 4 4 strict 16:06
 ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:none tests/botnights.py 8 4 strict 16:06
-ID|ACC=restart:300:slow tests/botnights.py 0 8 strict 11:15
-ID|ACC=restart:1800:slow tests/botnights.py 0 8 strict 11:15
 ID|ACC=arm:60:503 tests/botnights.py 0 8 strict 11:15
 ID|ACC=arm:60:503 tests/botnights.py 8 8 strict 11:15
 ID|ACC=arm:60:429 tests/botnights.py 0 8 strict 11:15
@@ -97,7 +94,6 @@ ID|ACC=kill:60:503 tests/botnights.py 0 8 strict 11:15
 ID|ACC=kill:60:503 tests/botnights.py 8 8 strict 11:15
 ID|ACC=kill:60:429 tests/botnights.py 0 8 strict 11:15
 ID|ACC=kill:60:403 tests/botnights.py 0 8 strict 11:15
-ID|ACC=restart:60:503 tests/botnights.py 0 8 strict 11:15
 ID|ACC=exit:60:503 tests/botnights.py 0 8 lax 11:15
 ID|ACC=exit:60:503 tests/botnights.py 8 8 lax 11:15
 ID|ACC=kill:60:503 tests/botnights.py 0 8 lax 11:15
@@ -108,10 +104,8 @@ ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 8 4 strict 16:06
 ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 0 4 lax 16:06
 ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 4 4 lax 16:06
 ID|EXP=2026-12-04 NOEXIT=1 ACC=close:60:503 tests/botnights.py 8 4 lax 16:06
-ID|ACC=restart:300:503 tests/botnights.py 0 8 strict 11:15
 ID|ACC=exit:300:503 tests/botnights.py 0 8 lax 11:15
 ID|ACC=exit:300:503 tests/botnights.py 8 8 lax 11:15
-ID|ACC=restart:1800:503 tests/botnights.py 0 8 strict 11:15
 ID|ACC=exit:1800:503 tests/botnights.py 0 8 lax 11:15
 ID|ACC=exit:1800:503 tests/botnights.py 8 8 lax 11:15
 ID|OFF=1 READS=positions ACC=before:63:503 tests/botnights.py 0 2 strict 10:50
@@ -278,3 +272,27 @@ ID|PAUSE=60 ACC=exit:1800:429 tests/botnights.py 0 8 strict 11:15
 ID|PAUSE=60 ACC=exit:1800:429 tests/botnights.py 8 8 strict 11:15
 ID|PAUSE=120 ACC=exit:1800:429 tests/botnights.py 0 8 strict 11:15
 ID|PAUSE=120 ACC=exit:1800:429 tests/botnights.py 8 8 strict 11:15
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1100 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1125 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1150 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1175 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1200 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1225 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1250 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1275 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1300 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1325 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1350 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1375 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1400 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1425 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1450 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1475 25 strict
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1100 25 lax
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1125 25 lax
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1150 25 lax
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1175 25 lax
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1200 25 lax
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1225 25 lax
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1250 25 lax
+5433543fec2e97d0d54053bebcd3feef0b639467|tests/botnights.py 1275 25 lax

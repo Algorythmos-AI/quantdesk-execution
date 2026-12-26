@@ -242,6 +242,17 @@ def night(seed, lax, tmp):
     r.on_time.append(look)
     if dies:
         n.down_s = dies[1]
+        next_process = n._next_process
+
+        def unverified():  # the adapter of a new process is unverified until its account answers once
+            r.new_process = True
+            try:
+                next_process()
+            finally:
+                r.new_process = False
+            assert r.real.account_verified is False
+
+        n._next_process = unverified
         due = [True]
         poll = n.gateway_poll
 
