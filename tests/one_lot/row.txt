@@ -60,3 +60,11 @@ ID|CL=1 KILL=100 BADROW=10:27:30/60 tests/botnights.py 0 1 strict 10:46
 ID|CL=1 KILL=100 BADROW=10:27:30/20000 tests/botnights.py 0 1 strict 10:46
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 BADROW=15:49:50/60 tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 BADROW=15:49:50/20000 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 SHAPE=crash TURN=100 LIVE=0 BADROW=10:27:00/600 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 SHAPE=crash TURN=100 LIVE=0 BADROW=10:27:00/20000 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 SHAPE=crash TURN=100 LIVE=1 BADROW=10:27:00/20000 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 BADROW=10:27:00/20000 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 KILL=100 LIVE=0 BADROW=10:27:00/20000 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=crash TURN=100 LIVE=0 BADROW=10:27:00/30000 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=crash TURN=19300 LIVE=0 BADROW=15:45:00/30000 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 LIVE=0 BADROW=15:45:00/30000 tests/botnights.py 0 1 strict 16:05
