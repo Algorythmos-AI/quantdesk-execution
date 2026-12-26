@@ -3294,6 +3294,7 @@ This table comes from one run of all of them on the source of commit `0bf113d`, 
 | FV-1 | `test_fv1_an_account_not_yet_found_to_be_ours_gives_no_positions` | what an unchecked account holds is taken for ours (`gateway.py`) | yes | yes |
 | FV-1 | `test_fv1_a_broker_that_answers_nothing_costs_one_more_time_out_in_half_a_minute` | a broker that answers nothing is asked a second time every few seconds (`gateway.py`) | yes | yes |
 | FV-1 | `test_fv1_with_no_trade_open_nothing_more_is_read` | the orders are read with no trade open (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start` | a damaged file under a new arming is not told (`gateway.py`) | yes | yes |
 | FV-2 | `test_fv2_a_damaged_file_never_brings_the_arming_back_armed[torn]` | a damaged file brings the arming back armed (`gateway.py`) | yes | yes |
 | FV-2 | `test_fv2_a_file_that_may_not_be_read` | a damaged file brings the arming back armed (`gateway.py`) | yes | yes |
 | FV-2 | `test_fv2_a_disarm_the_journal_has_too_is_kept_beside_it` | a damaged file brings the arming back armed (`gateway.py`) | yes | yes |
