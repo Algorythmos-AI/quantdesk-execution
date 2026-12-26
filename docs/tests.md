@@ -3135,3 +3135,6 @@ unit/test_entry_price_shown.py. The tests of LO-19 (unit/test_fill_without_price
 - `test_fp2_a_restart_before_the_first_poll_takes_the_row_too`
 - `test_fp2_an_entry_that_goes_on_filling_has_the_average_of_all_its_lots`
 - `test_fp2_shares_under_the_stop_of_their_own_entry`
+- `test_fp2_the_sessions_end_closes_a_trade_whose_entry_price_nobody_tells`
+- `test_fp2_the_expiry_closes_a_trade_whose_entry_price_nobody_tells`
+- `test_fp2_kill_3_closes_a_trade_whose_entry_price_nobody_tells`

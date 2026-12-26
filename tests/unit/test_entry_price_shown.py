@@ -17,6 +17,7 @@ import pytest
 from doubles.night import PatientRig
 from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.alpaca import parse_position
 from quantdesk_execution.broker.base import BrokerRejected, TransportError
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.trades import Trade
@@ -441,3 +442,84 @@ def test_fp2_shares_under_the_stop_of_their_own_entry(tmp_path: Path) -> None:
     r.b.rec(t.entry_cid).avg = Decimal("20.00")
     polls(r, 6, every=2.0)
     assert t.state == "closed" and t.realised() == Decimal("-11")
+
+
+# ---- this service's own closes need no entry price ------------------------------------------------------------------
+def _no_field(rows: list[Position]) -> list[Position]:
+    """The rows as the adapter reads them when the broker leaves the price out."""
+    return [
+        parse_position(
+            {
+                "symbol": p.symbol,
+                "qty": str(p.qty),
+                "qty_available": str(p.qty_available),
+                "asset_class": p.asset_class.value,
+            }
+        )
+        for p in rows
+    ]
+
+
+NO_PRICE = pytest.mark.parametrize("row", [_zero, _no_field], ids=["price 0", "price left out"])
+
+
+def _closes_without_a_price(tmp: Path, row: Rows, reason: str, due: Callable[[Rig], None]) -> str:
+    """One option lot under its stop, and nobody ever tells what it was bought for: sold once, for `reason`. Returns when
+    the sell went out, in New York."""
+    r, _ = _rig(tmp)
+    t = _buy(r)
+    _filled(r, t.entry_cid)
+    _rows(r, row)
+    polls(r, 70, every=2.0)  # longer than the minute after which the missing price is paged
+    assert t.state == "open" and t.held == 1 and t.avg_entry is None and resting(r) == [1]
+    known: list[tuple[str, Decimal | None, Decimal | None]] = []
+    at: list[str] = []
+
+    def at_the_send(req: OrderRequest) -> None:
+        known.append((f"{req.side} {req.type} {req.qty}", t.avg_entry, r.oms.s.ob.legs[t.entry_cid].avg_price))
+        at.append(r.gw.ny_now().strftime("%H:%M"))
+
+    r.b.on_place.append(at_the_send)
+    r.fill_sells_when_sleeping(OCC)
+    due(r)
+    polls(r, 30, every=2.0, until=lambda: not t.active)
+    polls(r, 60, every=2.0)
+    assert known == [("sell limit 1", None, None)]  # one sell, and no price was known when it went out
+    assert t.state == "closed" and t.exit_reason == reason and t.held == r.b.held_qty(OCC) == 0
+    assert r.b.working(OCC) == [] and t.avg_entry is None
+    assert not [p for p in r.pages if p.startswith(("CANNOT_CLOSE", "NO_STOP", "EXIT_", "FLATTEN_NOT"))]
+    return at[0]
+
+
+def _to_before_close(r: Rig, before: dt.timedelta) -> None:
+    """The clock goes to 10 s before the time that is `before` ahead of the calendar's own close."""
+    close = r.gw._close_at()
+    assert close is not None
+    r.clock.t = close - before - dt.timedelta(seconds=10)
+
+
+@NO_PRICE
+def test_fp2_the_sessions_end_closes_a_trade_whose_entry_price_nobody_tells(tmp_path: Path, row: Rows) -> None:
+    def due(r: Rig) -> None:
+        r.gw._is_expiry = lambda contract: False  # type: ignore[method-assign]
+        _to_before_close(r, r.gw.lim.flat_before_close)
+        polls(r, 6, every=2.0)
+        assert r.oms.active()  # not before its time
+
+    assert _closes_without_a_price(tmp_path, row, "SESSION_END", due) == "15:50"
+
+
+@NO_PRICE
+def test_fp2_the_expiry_closes_a_trade_whose_entry_price_nobody_tells(tmp_path: Path, row: Rows) -> None:
+    def due(r: Rig) -> None:
+        r.gw._is_expiry = lambda contract: True  # type: ignore[method-assign]
+        _to_before_close(r, r.gw.lim.option_flat_before_close)
+        polls(r, 6, every=2.0)
+        assert r.oms.active()  # not before its time
+
+    assert _closes_without_a_price(tmp_path, row, "EXPIRY_FLAT", due) == "14:45"
+
+
+@NO_PRICE
+def test_fp2_kill_3_closes_a_trade_whose_entry_price_nobody_tells(tmp_path: Path, row: Rows) -> None:
+    _closes_without_a_price(tmp_path, row, "KILL_3", lambda r: r.kill(3))
