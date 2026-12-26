@@ -216,6 +216,7 @@ def night(seed, lax, tmp):
         prof, slow, delay, latency, fill_after = "quiet", 0.0, 6, 0.0, 0
         kill, dies, shape = None, None, os.environ.get("SHAPE", "flat")
         turn = float(os.environ.get("TURN", turn))
+    slow = float(os.environ.get("SLOW", slow))  # SLOW=<s>: every answer of the broker takes so long, from the purchase on
     if os.environ.get("BOTOFF"):  # BOTOFF=<HH:MM>: from then on the bot asks for nothing more
         off, stepped = n.at(os.environ["BOTOFF"]), n.bot_step
         n.bot_step = lambda: None if r.clock() >= off else stepped()
@@ -623,6 +624,7 @@ def night(seed, lax, tmp):
             if str(x.get("ts"))[11:16] >= os.environ["ROWS"]:
                 print("ROW", json.dumps(x, default=str)[:420])
     return {
+        "src": os.environ.get("SRC_SEEN"), "code": str(Path(quantdesk_execution.__file__).resolve()),
         "holds": holds + ([[round(hold[0]), round(at() - hold[0]), "to the end"]] if hold[0] is not None else []), "lists": lists, "nos": nos, "urgent": urgent,
         "posts": posts, "buy_posts": getattr(r, "buys_sent", []), "bot_died": bot_died, "auto": AUTO, "died": [str(x)[11:19] for x in n.died_at],
         "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],

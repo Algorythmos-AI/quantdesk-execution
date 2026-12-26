@@ -1,0 +1,96 @@
+ID|CL=1 RS=60:10 RS2=75:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=75:40 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=100:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=100:40 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=160:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=160:40 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=185:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=185:40 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=195:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=195:40 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=240:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 RS2=240:40 tests/botnights.py 0 2 strict
+ID|CL=1 RS=1:10 RS2=30:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=1:10 RS2=100:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=1:10 RS2=125:10 tests/botnights.py 0 2 strict
+ID|LATE=124 DIES=83:40 RS2=150:10 tests/botnights.py 0 4 strict
+ID|LATE=124 DIES=83:40 RS2=210:10 tests/botnights.py 0 4 strict
+ID|CL=1 RS=60:10 RS2=100:10,150:10 tests/botnights.py 0 2 strict
+ID|RS=any:10 RS2=200:10 tests/botnights.py 5400 10 strict
+ID|RS=any:10 RS2=330:40 tests/botnights.py 5410 10 strict
+ID|AUTO=1 CL=1 DIEAT=09:47:50:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=09:47:50:40 tests/botnights.py 1 1 strict
+ID|AUTO=1 CL=1 DIEAT=09:48:05:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=09:48:05:40 tests/botnights.py 1 1 strict
+ID|AUTO=1 CL=1 DIEAT=09:48:12:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=09:48:12:40 tests/botnights.py 1 1 strict
+ID|AUTO=1 CL=1 DIEAT=09:59:00:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=09:59:00:40 tests/botnights.py 1 1 strict
+ID|AUTO=1 CL=1 DIEAT=09:59:50:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=09:59:50:40 tests/botnights.py 1 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:00:00:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:00:00:40 tests/botnights.py 1 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:00:10:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:00:10:40 tests/botnights.py 1 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:01:00:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:01:00:40 tests/botnights.py 1 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:20:00:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:20:00:40 tests/botnights.py 1 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:25:50:10 tests/botnights.py 0 1 strict
+ID|AUTO=1 CL=1 DIEAT=10:25:50:40 tests/botnights.py 1 1 strict
+ID|CL=1 DIEAT=09:48:05:10 tests/botnights.py 0 1 strict
+ID|CL=1 DIEAT=10:00:00:10 tests/botnights.py 0 1 strict
+ID|CL=1 DIEAT=10:25:50:10 tests/botnights.py 0 1 strict
+ID|CL=1 RS=60:20 KS=-4 FILL=6 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:20 KS=-4 FILL=10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=61:20 KS=-4 FILL=6 tests/botnights.py 0 2 strict
+ID|CL=1 RS=61:20 KS=-4 FILL=10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:20 KS=-4 FILL=6 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:20 KS=-4 FILL=10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=63:20 KS=-4 FILL=6 tests/botnights.py 0 2 strict
+ID|CL=1 RS=63:20 KS=-4 FILL=10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=311:20 FILL=5 tests/botnights.py 0 2 strict
+ID|CL=1 RS=312:20 FILL=5 tests/botnights.py 0 2 strict
+ID|CL=1 RS=314:20 FILL=5 tests/botnights.py 0 2 strict
+ID|CL=1 SKEW=60/200/1.5 tests/botnights.py 0 2 strict
+ID|CL=1 SKEW=60/200/3 tests/botnights.py 0 2 strict
+ID|CL=1 SKEW=60/200/30 tests/botnights.py 0 2 strict
+ID|CL=1 SKEW=60/200/-30 tests/botnights.py 0 2 strict
+ID|CL=1 SKEW=60/200/300 tests/botnights.py 0 2 strict
+ID|CL=1 SKEW=10:10/3000/1.5 tests/botnights.py 0 1 strict
+ID|CL=1 SKEW=10:10/3000/3 tests/botnights.py 0 1 strict
+ID|CL=1 SKEW=10:10/3000/30 tests/botnights.py 0 1 strict
+ID|CL=1 SKEW=10:10/3000/-30 tests/botnights.py 0 1 strict
+ID|CL=1 SKEW=09:40/300/30 tests/botnights.py 0 1 strict
+ID|CL=1 RS=60:10 SKEW=50/300/3 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 KS=30 SKEW=50/300/3 tests/botnights.py 0 1 strict
+ID|CL=1 RS=60:10 SKEW=50/300/30 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 KS=30 SKEW=50/300/30 tests/botnights.py 0 1 strict
+ID|CL=1 RS=60:10 SKEW=50/300/-30 tests/botnights.py 0 2 strict
+ID|CL=1 RS=60:10 KS=30 SKEW=50/300/-30 tests/botnights.py 0 1 strict
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 SKEW=19400/300/30 tests/botnights.py 0 1 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 SKEW=19400/300/-30 tests/botnights.py 0 1 strict 15:58
+ID|CL=1 HALF=1 NOEXIT=1 EXP=2026-12-04 tests/botnights.py 0 2 strict 13:05
+ID|CL=1 HALF=1 NOEXIT=1 EXP=2026-12-04 RS=8560:10 tests/botnights.py 0 1 strict 13:05
+ID|CL=1 HALF=1 NOEXIT=1 EXP=2026-12-04 RS=8560:40 tests/botnights.py 0 1 strict 13:05
+ID|CL=1 HALF=1 NOEXIT=1 EXP=2026-12-04 RS=8625:10 tests/botnights.py 0 1 strict 13:05
+ID|CL=1 HALF=1 NOEXIT=1 EXP=2026-12-04 RS=8625:40 tests/botnights.py 0 1 strict 13:05
+ID|CL=1 HALF=1 NOEXIT=1 EXP=2026-12-04 RS=8638:10 tests/botnights.py 0 1 strict 13:05
+ID|CL=1 HALF=1 NOEXIT=1 EXP=2026-12-04 RS=8638:40 tests/botnights.py 0 1 strict 13:05
+ID|CL=1 HALF=1 NOEXIT=1 RS=4660:10 tests/botnights.py 0 1 strict 13:05
+ID|CL=1 HALF=1 NOEXIT=1 RS=4725:10 tests/botnights.py 0 1 strict 13:05
+ID|CL=1 NOEXIT=1 RS=15460:10 tests/botnights.py 0 1 strict 15:40
+ID|CL=1 NOEXIT=1 RS=15460:40 tests/botnights.py 0 1 strict 15:40
+ID|CL=1 NOEXIT=1 RS=15525:10 tests/botnights.py 0 1 strict 15:40
+ID|CL=1 NOEXIT=1 RS=15525:40 tests/botnights.py 0 1 strict 15:40
+ID|CL=1 NOEXIT=1 RS=15538:10 tests/botnights.py 0 1 strict 15:40
+ID|CL=1 NOEXIT=1 RS=15538:40 tests/botnights.py 0 1 strict 15:40
+ID|READS=positions ACC=restart:60:503 tests/botnights.py 0 4 strict 11:15
+ID|READS=positions ACC=restart:300:503 tests/botnights.py 0 4 strict 11:15
+ID|READS=positions ACC=restart:300:slow tests/botnights.py 0 2 strict 11:15
+ID|READS=open ACC=restart:60:503 tests/botnights.py 0 4 strict 11:15
+ID|READS=open ACC=restart:300:503 tests/botnights.py 0 4 strict 11:15
+ID|READS=open ACC=restart:300:slow tests/botnights.py 0 2 strict 11:15
+ID|READS=positions,open ACC=restart:60:503 tests/botnights.py 0 4 strict 11:15
+ID|READS=positions,open ACC=restart:300:503 tests/botnights.py 0 4 strict 11:15
+ID|READS=positions,open ACC=restart:300:slow tests/botnights.py 0 2 strict 11:15

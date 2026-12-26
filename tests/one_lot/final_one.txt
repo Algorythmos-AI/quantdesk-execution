@@ -1,0 +1,84 @@
+ID|SECOND=15 LATE=3 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=10 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=10 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=20 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=20 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=45 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=45 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=80 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=80 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=flat AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=flat AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=flat AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=flat AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=flat AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=flat AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=flat AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=flat AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=flat AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=flat AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=flat AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=flat AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=flat AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=flat AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=flat AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=flat AUTO=1 DIES=60:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=10 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=10 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=20 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=20 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=45 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=45 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=80 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=80 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=rise AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=rise AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=rise AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=rise AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=rise AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=rise AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=rise AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=rise AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=rise AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=rise AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=rise AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=rise AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=rise AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=rise AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=rise AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=rise AUTO=1 DIES=60:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=10 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=10 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=20 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=20 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=45 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=45 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=80 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=80 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=crash AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=crash AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=crash AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=crash AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=3 SHAPE=crash AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=crash AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=crash AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=crash AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=crash AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=30 SHAPE=crash AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=crash AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=crash AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=crash AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=crash AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=crash AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+ID|SECOND=15 LATE=110 SHAPE=crash AUTO=1 DIES=60:10 BLIND=1 tests/botnights.py 0 4 strict 11:16

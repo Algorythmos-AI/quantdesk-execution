@@ -17,6 +17,10 @@ for i in range(int(sys.argv[1]), len(lines), machines):
     for f in (root / "tests/one_lot").glob("*.py"):
         shutil.copy(f, tree / "tests" / f.name)
     env = {**os.environ, "PYTHONHASHSEED": "0", "PYTHONPATH": "src:tests", "PYTHONDONTWRITEBYTECODE": "1"}
+    git = ["git", "-C", str(tree)]
+    dirty = subprocess.check_output([*git, "status", "--porcelain", "--", "src"], text=True).strip()
+    seen = subprocess.check_output([*git, "rev-parse", "HEAD:src"], text=True).strip() + ("-CHANGED" if dirty else "")
+    env["SRC_SEEN"] = f"{seen} tree{i}"
     words = command.split()
     if "botnights" in command or "twoday" in command:  # the bot beside it: its own `tests` package first
         env["PYTHONPATH"] = f"{root.parent}/oc/src:{root.parent}/oc:src:tests"
