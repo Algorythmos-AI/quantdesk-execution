@@ -216,7 +216,7 @@ for s in range(a, a + count):
             o = night(s, lax, d)
         finally:
             sys.stdout = sink
-        print("N " + json.dumps(o), flush=True)
+        print("N " + json.dumps(o, default=str), flush=True)
     except Exception as e:  # noqa: BLE001
         import traceback
         sys.stdout = sink
