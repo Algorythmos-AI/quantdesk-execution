@@ -322,6 +322,17 @@ counts as not read. An answer about one order without its id, its status or its 
 and one without its quantity except in the read by the broker's id (the section on a missing field above). A row of a list
 that only leaves a field out is still taken.
 
+A named limit, a row of the order list without `filled_qty`: it is read as "nothing filled". Three faults have to meet: the
+stream does not tell what an order of ours did, its lookups fail or do not say it either, and its row leaves the number out.
+Then a buy that had filled is given up (`aborted`) and its lot is held with no stop: neither kill 3 nor the session's end
+sells it, also after the broker's answers are whole again. In runs of one contract with 35 timings of such a fault this
+happened in 11. `UNKNOWN_POSITION` and `DISARMED_RECONCILE_MISMATCH` are paged once, 7 s after the entry, and the first of them
+rings in the quiet hours; the lot has to be sold at the broker by hand. After a restart, a sell that no record names (the disk
+was full) and whose row is like this is taken back as one that sold nothing: when it had filled and the account holds other
+lots of that symbol, new sells go out for them. A cure that takes such a row as no answer was tried and left out: a sell or a
+stop that had ended without a fill was then not known to have ended, and the lot had neither for as long as the fault lasted
+(585 s in a fault of 600 s, 3 s without the cure).
+
 A named limit, the open orders: one unreadable row in that list holds every close back. `BROKER_VIEW_STALE` is paged. Once
 the last view is 30 s old an exit is refused `BROKER_UNREADABLE`, kill 3 and the session's end wait, and a stop that rests
 goes on resting. All of it goes on by itself once the list can be read, except an engine's exit, which the engine must post
