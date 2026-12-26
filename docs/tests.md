@@ -936,6 +936,18 @@ and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the s
 - `test_f3_the_backstop_job_fails_loudly_when_every_try_fails` (unit/test_live_path_loopholes.py)
 - `test_f3_the_backstop_job_retries_with_backoff_then_sends` (unit/test_live_path_loopholes.py)
 
+### DNE-1 (our own contract is instructed although the list of positions is bad)
+
+- `test_dne1_a_bad_row_beside_our_good_one_gives_one_instruction` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_a_contract_that_expires_later_is_not_instructed` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_a_restart_between_two_tries_instructs_again_and_no_more` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_a_trade_sold_already_is_refused_and_paged_and_nothing_else` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_our_contract_is_instructed_on_its_last_day` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_the_backstop_job_instructs_our_contract_and_fails_loudly` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_the_first_whole_answer_ends_the_sweep_as_done` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_the_instruction_holds_no_close_back` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_with_no_trusted_calendar_nothing_is_picked` (unit/test_own_contract_not_exercised.py)
+
 ### F4 (broker-rejected entries: coded, counted, paged once per class)
 
 - `test_f4_a_re_post_of_a_rejected_entry_is_counted_once` (unit/test_live_path_loopholes.py)
