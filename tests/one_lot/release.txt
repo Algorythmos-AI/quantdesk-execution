@@ -1,0 +1,12 @@
+ID|CL=1 NOEXIT=1 RELEASE=10 tests/botnights.py 0 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=10 tests/botnights.py 1 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=15 tests/botnights.py 0 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=15 tests/botnights.py 1 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=20 tests/botnights.py 0 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=20 tests/botnights.py 1 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=30 tests/botnights.py 0 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=30 tests/botnights.py 1 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=45 tests/botnights.py 0 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=45 tests/botnights.py 1 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=60 tests/botnights.py 0 1 strict 14:50
+ID|CL=1 NOEXIT=1 RELEASE=60 tests/botnights.py 1 1 strict 14:50
