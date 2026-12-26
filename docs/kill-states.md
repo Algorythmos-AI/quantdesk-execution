@@ -682,11 +682,12 @@ sold at 63 s and not at 49 s. One that ends 80 s or more before it changes nothi
 before the loss it was not measured.
 
 **A fill without its price.** What the broker tells as filled counts as sold at once, also when it gives no price yet: no
-sell and no new stop goes out for that lot. Any other lot of the trade is closed or protected as usual. Only the price
-stays open. While no trade holds a lot it is asked for in two polls, then every 30 s, by the order's id and in the order
-list, also for a trade that closed that day, and on later days for one that sold lots without a price (FP-2). After a
-minute without it `FILL_PRICE_MISSING` is paged, once a trade and silent in the quiet hours. Until the price is known no
-entry is taken that day (`RESULT_UNKNOWN`). The wait never ends in a sell or a stop for those lots.
+sell and no new stop goes out for that lot. Any other lot of the trade is closed or protected as usual. The price stays
+open. While no trade holds a lot or has an entry that can still fill, it is asked for in two polls, then every 30 s, by the
+order's id and in the order list, also for a trade that closed that day, and on later days for one that sold lots without a
+price (FP-2). After a minute without it `FILL_PRICE_MISSING` is paged, once a trade and silent in the quiet hours. Until the
+price is known no entry is taken that day (`RESULT_UNKNOWN`). The wait never ends in a sell or a stop for those lots. What a
+missing price does decide is in [state-machine.md](state-machine.md) (FP-2).
 
 **What closes a trade, and what does not**
 

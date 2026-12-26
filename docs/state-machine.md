@@ -45,7 +45,7 @@ with a fill→PARTIAL, everything else (including statuses outside the enum, and
 | SENT | WORKING / PARTIAL / FILLED / CANCELED / EXPIRED / REJECTED | the broker's answer | `broker_response` (+ `fill`/`partial_fill`) |
 | SENT | REFUSED | a 4xx on a sell, stop or cancel (looked up by id once first, E21), a duplicate id with other terms, the local budget | `rejected` (reason code) |
 | SENT | UNKNOWN | a 4xx on an **entry** (a 403 can come back for an order the broker placed, re-review E5): resolved by id; ABSENT ends it with reason `BROKER_REJECTED_<status>` | `broker_response` reason `TRANSPORT_UNKNOWN`, with raw `{"refused": "BROKER_REJECTED_<status>"}` when the status is 400, 401, 403 or 422 (read by the end-of-day reconcile only, docs/reconcile.md section 2) |
-| SENT | UNKNOWN | no usable answer: timeout, reset, 5xx, redirect, and a 429 (E5) | `broker_response` reason `TRANSPORT_UNKNOWN` |
+| SENT | UNKNOWN | no usable answer: timeout, reset, 5xx, redirect, a 429 (E5), and a 2xx whose body is not JSON or is JSON that is no order (LO-22) | `broker_response` reason `TRANSPORT_UNKNOWN` |
 | UNKNOWN | evidence | found by id | `resolved` reason `FOUND_*` |
 | UNKNOWN | PENDING_UNRESOLVED | the lookup answered 404 | `pending_unresolved` reason `NOT_FOUND_AFTER_TIMEOUT` |
 | PENDING_UNRESOLVED | evidence | stream, lookup or history search | `resolved` reason `FOUND_*` |
@@ -134,6 +134,17 @@ again, so no close ever sold. Now such a close looks again before the stop goes 
   meanwhile. The first try, and those from the fourth on, also end with the poll's 5 s. The two long ones may go past
   them, one trade a poll; another trade that is due for a long one has it at a later poll, and until then its last long
   try is not used up.
+- **A read that hangs.** The 8 s hold as long as no read is much slower than those before it: a look that has begun is
+  waited for. With the last look of a long try hanging for 5 s the try took about 13 s, and for 9.9 s about 18 s (a read
+  has 10 s to answer), with neither a stop nor a sell.
+- **The price and the halt are not looked at again.** Both are checked before the stop's cancel, so at the sell they can
+  be about 8 s old. It never sells below its limit. When the bid has fallen under the limit meanwhile, the sell works
+  for 10 s without a buyer, then the stop goes back and the next try takes a new price; that try may have to wait for
+  the lot again. A halt that begins during the looks: the sell is sent, cancelled after 10 s, and the stop goes back. In
+  both the lot has no stop from the first cancel on: 16 s with a lot called free 5 s late.
+- **With the open orders unreadable too.** Before, the stop mostly stayed and the lot was never sold. Now kill 3 or the
+  session's end sells, and that sell can lie alone, with no stop, for 206 to 230 s when the list is gone for 240 s and
+  nobody buys ([reconcile.md](reconcile.md), when the broker cannot be read).
 - **What it does not touch.** The sell still waits for the broker to call the lot free. Every look is checked like the
   first read: fewer lots than the trade holds is `EXIT_POSITION_SHORTFALL`, no answer is `SELL_NO_FRESH_POSITION`. A look
   takes only a call that nobody holds, and leaves two. With the lease store lost it ends when a sell could no longer be
@@ -375,25 +386,43 @@ intent. While no trade holds a lot the price is asked for in two polls, then eve
 list, until it is known, also for a trade that closed that day.
 
 No price is asked for while any trade holds a lot, or has an entry that can still fill (FP-2): one that filled during such a
-read had its stop only 14 s later. A read without an answer takes 13 s, and the rule for a lost lease store sizes its cut-off by the slowest call of the last 120 s: after one such read, even seconds before the store was lost, it
-had no time left to close anything. What the stream or a poll tells is booked at once as ever, and the minute to
-`FILL_PRICE_MISSING` runs on.
+read had its stop only 14 s later. A read without an answer takes 13 s, and the rule for a lost lease store sizes its
+cut-off by the slowest call of the last 120 s: after one such read, even seconds before the store was lost, it had no time
+left to close anything. What the stream or a poll tells is booked at once as ever, and the minute to `FILL_PRICE_MISSING`
+runs on.
 
-An engine works its trade only with the entry's price, so the trade gets it from the positions of the same poll, with no call
-(noted `ENTRY_PRICE_SHOWN`, no page): the average of the row, if the poll's own view came back whole, the row holds exactly the
-trade's lots, none of them is sold, its price is above 0, and no other trade on that symbol is open or was opened or closed
-that day. The order's own price takes its place when it is told (`ENTRY_PRICE_LATE`). It is a figure for the engine, the books
-and the limits; no stop, sell or size of this service comes from it.
+An engine works its trade only with the entry's price, so the trade gets it from the positions of the same poll, with no
+call (noted `ENTRY_PRICE_SHOWN`, no page): the average of the row, if the poll's own view came back whole, the row holds
+exactly the trade's lots, none of them is sold, its price is above 0, and no other trade on that symbol is open or was
+opened or closed that day. The order's own price takes its place when it is told (`ENTRY_PRICE_LATE`).
+
+What a price decides, and what not. No stop, no sell and no quantity of an engine's trade uses the price of its entry. The
+options engine makes no exit of its own without the entry's price. Where the positions row cannot give it either, the stop,
+the close at 15:50, the expiry flatten and kill 3 of this service work all the same, for none of them reads it. Tests show
+it, with a row whose price is 0 or left out, not with a missing row:
+`test_lo19_the_price_comes_later_and_the_loss_counts[closed meanwhile]` for the stop,
+`test_fp2_the_sessions_end_closes_a_trade_whose_entry_price_nobody_tells`,
+`test_fp2_the_expiry_closes_a_trade_whose_entry_price_nobody_tells` and
+`test_fp2_kill_3_closes_a_trade_whose_entry_price_nobody_tells`. No page tells that the entry's price is missing while its
+lots are held. Beside the trade itself a price does decide: the room left in the engine's budget for its next entry (without
+the price the entry's own limit counts, which is never less than what was paid), the two limits of an engine, the count of
+bad stop fills, and whether entries are taken at all that day (`RESULT_UNKNOWN`). A delivered stock has no entry: its first
+stop is set at 90% of the average in the positions row (without one it gets no stop: [reconcile.md](reconcile.md), section
+4).
 
 A named limit, how late a price can be: that of a sale, and that of an entry the row cannot give, is known only when the
 stream or a poll tells it, or once no trade holds a lot or has an entry out any more; with trades that overlap that can be
-the session's end. Until then: no entry is taken when a trade of the day sold lots (`RESULT_UNKNOWN`), that trade counts as nothing in the two
-limits of an engine, its stop's slippage is not judged, and the journal has no `fill` row of that order. For an entry the
-row cannot give, the engine has no price and runs none of its own exits: the trade has its stop, and is closed by kill 3, the
-session's end, the expiry and the other rules of this service.
+the session's end, and when a lot is still held after the close, one kept overnight or delivered shares, it can be days.
+Until then: no entry is taken when a trade of the day sold lots (`RESULT_UNKNOWN`), that trade counts as nothing in the two
+limits of an engine, its stop's slippage is not judged, and the journal has no `fill` row of that order. So if the price of
+an entry never comes, its buy has no `fill` row, also when the positions row gave the engine a price, and an automatic night
+with that trade alone counts as one without a trade: the first night does not pass on it, and stays to be done.
 
 An entry that ends without a fill (its time, a cancel) lets the price be asked for again at once; one the broker refused or
-never had, when the resolver has settled it as absent, about three minutes after its send.
+never had, when the resolver has settled it as absent, about three minutes after its send, but only while its lookups are
+answered: with lookups that get no answer there is no upper bound. A named limit: until an entry has ended it holds back the
+price of an older trade. Every entry has a time limit, 10 minutes at most; it takes longer only while the end of its cancel,
+or whether the broker has it at all, is not known.
 
 A named limit: a price read when nothing is held can still go unanswered, and for 120 s after it the rule for a lost store
 has as little time for a trade that is entered then: measured, that trade is not closed by the rule, and keeps its stop. A
@@ -402,17 +431,20 @@ of an entry whose price the row gave: its trade is over and its result known, so
 is still asked for its own price every 30 s. The second needs an earlier trade of the same day, so it cannot happen with one
 entry a night; the first can. Measured before this change was joined with the rest, not again since.
 
-A filled quantity is a fact about lots, the price is only for the books (FP-1). The lots a stop or a sell is told to have sold
-leave the trade at once (`Trade.held`), also when the order is the stop the broker made with a stock's entry, and whatever the
-positions still show: those are late, and no proof that the lots are held. No stop is rested and no sell is sent for them;
-the lots not told as sold are stopped and sold as ever. The stream, a lookup or the answer to a send tells the outbox first,
-and the trade at the next poll. So before a sell or a stop of a trade is decided, by whomever, what the outbox knows is booked
-(DB-8): the two functions that send one begin with it, and the step that ends a stop finishes with it, because it can learn
-that the stop had filled. A named limit: when the send of a stop had no answer, the stop has filled and the positions show it,
-an exit stops at the positions first, sends nothing and pages `EXIT_POSITION_SHORTFALL`; the next polls find the stop and close
-the trade. The sale itself is booked once, with its price. Until then the
-trade's loss counts as nothing in an engine's two limits, so its result is unknown and no entry is taken (`RESULT_UNKNOWN`), also
-after a restart, for the rest of that day if the price never comes. Closing orders are never held back by it.
+A filled quantity is a fact about lots, the price says nothing about them (FP-1). The lots a stop or a sell is told to have
+sold leave the trade at once (`Trade.held`), also when the order is the stop the broker made with a stock's entry, and
+whatever the positions still show: those are late, and no proof that the lots are held. No stop is rested and no sell is
+sent for them; the lots not told as sold are stopped and sold as ever. The stream, a lookup or the answer to a send tells
+the outbox first, and the trade at the next poll. So before a sell or a stop of a trade is decided, by whomever, what the
+outbox knows is booked (DB-8): the two functions that send one begin with it, and the step that ends a stop finishes with
+it, because it can learn that the stop had filled. 9,600 random nights: the change costs nothing there; they do not show its
+gain. This does not hold for the stop the broker made with a stock's entry: it is no order of the outbox. A named limit:
+when the send of a stop had no answer, the stop has filled and the positions show it, an exit stops at the positions first:
+it sends nothing, is answered `"flat": false`, and pages `EXIT_POSITION_SHORTFALL`, which is false then, for no lot was
+taken by hand; the next polls find the stop and close the trade. The sale itself is booked once, with its price. Until then
+the trade's loss counts as nothing in an engine's two limits, so its result is unknown and no entry is taken
+(`RESULT_UNKNOWN`), also after a restart, for the rest of that day if the price never comes. Closing orders are never held
+back by it.
 
 The price of the stop the broker made with a stock's entry is asked for like that of our own orders, and a price that comes
 when the trade is closed is still booked on it. After a minute without it (`FILL_PRICE_WAIT`; while no trade holds a lot it
@@ -449,6 +481,14 @@ service neither sells them nor stops them again, neither an option nor a stock, 
 closed trade: the lots are bare, and nobody sells them. `UNKNOWN_POSITION` is paged, which rings at night too, the service
 disarms, and the lots must be sold by hand at the broker. The owner has accepted this gap for paper trading with one
 contract.
+
+A named limit, stocks only: the cancel of the rest of a part-filled buy comes too late, and the stop the broker made with
+the buy sells at once. That sale is not booked: the trade stays open with nothing held at the broker, and kill 3 does not
+close it. No engine that trades shares is switched on before this is cured.
+
+A named limit, more than one contract: a part of the buy is filled and sold while the cancel of the rest never lands. The
+trade closes and says flat, which is true of what is held. If the rest is bought later nobody owns it: it has no stop,
+`UNKNOWN_POSITION` is paged and the service disarms. One contract cannot be filled in part.
 
 A named limit: the process ends before that fill has its stop, the next one starts, and the broker answers neither the
 order list nor any lookup. The fill is known, but a stop or a sell of the process before may be out unseen, so for the
