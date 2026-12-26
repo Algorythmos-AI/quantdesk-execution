@@ -3018,6 +3018,15 @@ class Gateway:
                 return float(x.stop_deferred)
         return None
 
+    def _entry_known(self, t: Trade) -> bool:
+        """Whether an entry is known to have bought: its order has an outcome and its lot was taken over. Not while it
+        works (this service withdraws it at its time to live itself), not `absent`, which a late fill reopens, and not
+        `aborted`: no lot is held then, and an engine told of it could buy again, which it does not do today."""
+        leg = self.oms.s.ob.legs.get(t.entry_cid)
+        if leg is None or leg.unresolved:
+            return False
+        return t.state in ("open", "exiting", "closed") and t.filled_qty > 0
+
     # ---- what an engine may read about itself --------------------------------------------------------------------
     def intent_view(self, intent_id: str, engine: str) -> dict[str, Any] | None:
         """Every intent's own record (review A): the legs IT asked for and their fills. An entry also lists its
@@ -3064,6 +3073,8 @@ class Gateway:
                     }
                 )
             res = self.results.get(intent_id)
+            if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):
+                res = None  # unknown at first, bought as is known since: told as after a restart, which keeps no answer (KO-1)
             if doc["kind"] == "protect":
                 res = self._move_end(intent_id) or res
             sold = sum(x["filled_qty"] for x in legs if x["kind"] in ("exit", "flatten", "protect"))

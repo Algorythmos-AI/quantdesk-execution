@@ -260,7 +260,10 @@ entry's.
 ```
 
 - `status`, `codes`: the answer the intent got (`accepted`, `refused`, `unknown`, `already_protected`), the one a
-  re-post would get.
+  re-post would get; `received`, with no codes, when none is kept (after a restart only a refusal is).
+  An entry answered `unknown` that is known since to have bought (its trade is `open`, `exiting` or `closed`) says
+  `received` too, as after a restart (KO-1). While it still works, could not be found (`absent`) or ended with nothing
+  bought (`aborted`), it stays `unknown` until a restart.
 - `state`: for an entry, the trade's: `entering`, `open`, `exiting`, `closed`, `aborted`, `absent` (the outcome could
   not be found within the window; a late fill reopens it). For any other kind: `working` while one of its legs is
   live, `done` once they have all ended, or the answer's status when it sent nothing.

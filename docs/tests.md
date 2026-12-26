@@ -3253,3 +3253,19 @@ unit/test_entry_price_shown.py. The tests of LO-19 (unit/test_fill_without_price
 - `test_fp2_the_sessions_end_closes_a_trade_whose_entry_price_nobody_tells`
 - `test_fp2_the_expiry_closes_a_trade_whose_entry_price_nobody_tells`
 - `test_fp2_kill_3_closes_a_trade_whose_entry_price_nobody_tells`
+
+## KO-1: an entry's outcome that is learned later (unit/test_entry_outcome_known.py)
+
+The broker's answer to an entry is lost and the engine is told `unknown`. The engine's read of the entry said so until the
+next restart, also when the service held the lot or had sold it: an engine then made no exit of its own.
+
+- `test_ko1_a_known_outcome_is_told_as_after_a_restart`
+- `test_ko1_not_known_stays_unknown`
+- `test_ko1_one_that_works_stays_unknown_until_it_ends`
+- `test_ko1_one_that_ended_with_nothing_bought_stays_unknown`
+- `test_ko1_the_trades_state_alone_does_not_make_it_known`
+- `test_ko1_with_nothing_bought_it_is_not_known`
+- `test_ko1_it_stays_told_while_its_sell_is_out`
+- `test_ko1_a_late_fill_after_absent_is_told`
+- `test_ko1_it_is_a_read_and_nothing_else`
+- `test_ko1_an_answer_that_was_given_is_told_as_it_was`
