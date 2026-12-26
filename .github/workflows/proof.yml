@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -124,6 +124,6 @@ jobs:
         run: |
           mkdir -p ../parts
           find ../all -path '../all/before' -prune -o -name 'part-*.json' -exec cp {} ../parts/ \;
-          EARLIER=../all/before python -P ../tool/mutation-split/mut_split.py sum ../all/plan ../parts 16 243488cc09bc372e4b3c09822eecf8504269af1e | tee ../sum.txt
+          EARLIER=../all/before python -P ../tool/mutation-split/mut_split.py sum ../all/plan ../parts 13 243488cc09bc372e4b3c09822eecf8504269af1e | tee ../sum.txt
       - if: always()
         run: tail -c 60000 sum.txt >> "$GITHUB_STEP_SUMMARY"
