@@ -398,15 +398,17 @@ def test_lo22_a_sell_that_finds_no_buyer_meanwhile_never_leaves_the_lot_bare_for
     tmp_path: Path, who: str, bad_s: float, lands: float
 ) -> None:
     """The limit of it. With no buyer every round of cancel, sell and stop has its short gap, and an engine's exit can go
-    round more often under a short fault than without one: over many scenes at most 19.4 s more in 200 s, and one gap is
-    up to 16 s, as with a lookup that gets no answer (docs/state-machine.md). Under a fault that stays, the stop is left
+    round more often under a short fault than without one: at most 26.8 s more in 200 s, and one gap is up to 16 s, as with
+    a lookup that gets no answer (docs/state-machine.md). Only an exit whose cancel lands after 1 s, with a fault of 10 s or
+    less, needs the bound of 17 s (measured 15.8 s); every other cell holds 15 s. Under a fault that stays, the stop is left
     resting. Never more is on offer than is held. The cells with a fault of 10 s or less guard the bound only: they hold
     without the cure too."""
     r, net, t = _held(tmp_path, lax=True, end=who == "end")
     gap = Gap(r, net, lands=lands, bad_s=bad_s, buyer=False)
     _close(r, t, who, 200)
     assert gap.asked and t.held == r.b.held_qty(OCC) == 1 and gap.over == 0 and _sells(r)
-    assert gap.longest <= 17.0 and gap.total <= 50.0
+    bound = 17.0 if (who, lands) == ("exit", 1.0) and bad_s <= 10 else 15.0
+    assert gap.longest <= bound and gap.total <= 50.0
 
 
 CLOSERS = ["exit", "flatten", "exit again and again", "kill", "end"]

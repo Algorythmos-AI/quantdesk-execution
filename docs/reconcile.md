@@ -32,6 +32,10 @@ view, and so is one that shows on a single symbol at every other view. The count
 in a row with no position finding. A poll whose read failed neither counts nor starts anything again. By design, two
 different symbols that show a finding for one view each are not confirmed at once.
 
+A named limit, not new: positions that still show a sold lot at two views in a row, some 3 s after the sale with a poll
+every 2 s, are `UNKNOWN_POSITION`, for the trade has closed and no trade holds the lot: paged, and the gateway disarms.
+Nothing is sold for it.
+
 An order with one of our client ids seen in the open-orders list is applied to its leg: a fill after ABSENT is
 booked once and the trade is protected (C1). Missing protection is not a reconcile finding: every poll's `protect()`
 re-rests a missing stop (#716) and pages `PROTECT_MISSING`. A stop whose cancel a stop move asked is marked on the
@@ -210,6 +214,13 @@ other shares as that part are not reported (40 of 100 sold: 40 more shares are s
 recorded shares only; after an earlier sale, as with none, it is for all the account holds of it. A sale whose time
 cannot be read counts as today's.
 
+A named limit: a delivery is sized from the poll's positions. A sale of the engine's own shares of that symbol that these do
+not show yet is counted with it. No engine that trades shares is switched on before this is cured.
+
+A named limit: a delivered stock whose positions row has no price gets no stop: the send fails here at every poll,
+`DELIVERY_PROTECTED` is paged all the same, `LATCH_UNPROTECTED` rings and the service disarms within seconds. The shares
+stay without a stop until the close at 15:50 sells them. No engine that trades shares is switched on before this is cured.
+
 A short delivery is paged for the owner and not touched.
 
 ## 5. Deposits and withdrawals (E24)
@@ -260,7 +271,7 @@ whose stop is a leg of it, with a kill after it. "Same" is the same end as with 
 | `symbol`, `type`, `limit_price` | `BROKER_ACK_TERMS_DIFFER`; followed as usual | other terms: says nothing | same |
 | `stop_price` | of a stop: `BROKER_ACK_TERMS_DIFFER`; it is the trade's stop all the same | same | same |
 | `side` | read as a sell: same for an exit or a stop, `BROKER_ACK_TERMS_DIFFER` for an entry | read as a sell: says nothing of an entry, same for an exit | same |
-| `qty` | no order: looked up, same | no order: says nothing | same; `NO_KNOWN_STOP` is paged too when the open orders leave the resting stop out as well |
+| `qty` | no order: looked up, same. Before, a sell's answer without it paged `BROKER_ACK_TERMS_DIFFER` each time; `UNKNOWN_POSITION` and the disarm came only when the positions showed the sold lot too long (3 s in the runs), and late positions alone can bring them with a whole answer too | no order: says nothing | same; `NO_KNOWN_STOP` is paged too when the open orders leave the resting stop out as well |
 | `filled_qty` | no order: looked up, same | no order: says nothing | no order: says nothing |
 | `status` | no order: looked up, same. A text nobody knows is an order that may still fill | no order: says nothing | no order: says nothing |
 | `filled_avg_price` | empty in every answer of the runs: nothing had filled yet | as in the answer to a send | booked without a price, a true state (FP-2): `FILL_PRICE_MISSING` for a stock, same for an option |
@@ -302,6 +313,38 @@ next (`oms/turns.py`). An outage longer than 60 s pages `BROKER_UNREACHABLE` onc
 Entries are refused meanwhile (`BROKER_VIEW_STALE`); exits are accepted while the last view, or the open orders
 and positions read for the closes, are under 30 s old, and refused `BROKER_UNREADABLE` otherwise (a re-post of that exit is run again, docs/engine-api.md); stops already
 resting at the broker protect meanwhile.
+
+An answer that is JSON of the wrong shape (LO-22) says nothing, like no answer. That holds for an order's send, for the read
+of one order, by the broker's id and by our own, and for a list of orders: one row that is no order and the whole list
+counts as not read. An answer about one order without its id, its status or its filled quantity counts as not known, too,
+and one without its quantity except in the read by the broker's id (the section on a missing field above). A row of a list
+that only leaves a field out is still taken.
+
+A named limit, the open orders: one unreadable row in that list holds every close back. `BROKER_VIEW_STALE` is paged. Once
+the last view is 30 s old an exit is refused `BROKER_UNREADABLE`, kill 3 and the session's end wait, and a stop that rests
+goes on resting. All of it goes on by itself once the list can be read, except an engine's exit, which the engine must post
+again. The same holds for a list that gets no answer.
+
+A named limit, a close already running when the list fails: while the last view is under 30 s old a close still runs, its
+stop is taken away and its sell works. When the view turns 30 s old while that sell works, nobody follows it any more: its
+price is not lowered, it is not cancelled, and no stop comes back, for as long as the list stays unreadable. Measured with a
+list that got no answer for 240 s, one trade and no buyer: the sell stood alone for up to 219 s with an engine's exit, 230 s
+with kill 3 and 227 s with the session's end. `NO_KNOWN_STOP` rings. The release before (20116bf), with a fault of 200 s:
+when the list failed as the close began it sent nothing and its stop rested; when it failed 5 s later the sell of kill 3
+stood alone for 184 s, or 201 s with a row of the wrong shape, without that page.
+
+A named limit, the same with neither a stop nor a sell: the sell's cancel has been sent, and before the view turns 30 s old
+nobody has read that it landed, for want of a call or because it landed late. Without a view only a stop's cancel is
+followed, not a sell's, so the lots have neither until the list is read again, which can be up to a minute after it answers.
+Measured as above: up to 216 s with an engine's exit, 207 s with kill 3 and 210 s with the session's end. `NO_KNOWN_STOP`
+rings about a minute into it.
+
+A named limit, the read of one order by the broker's id. Wrong from before the exit: the exit is accepted with
+`"flat": false`, the stop rests, and there is one sell after the read is right again. Kill 3 and the session's end send it
+by themselves; an engine's exit is not kept, so the engine must post it again. `EXIT_STOP_UNCONFIRMED` is paged from the
+second try on. Wrong while a sale finds no buyer: cancel, stop and sell go round more often than without the fault, each
+round with its short gap: in the runs at most 26.8 s more in 200 s in all, and one gap of up to 15.8 s, both with an
+engine's exit, a cancel that lands after 1 s and a fault of 5 or 10 s (before this was cured over 200 s in a test of 200 s).
 
 A paged condition is resolved at the first poll that no longer finds it. Two that can come and go poll by poll are
 damped: `LEASE_LOST` (the renewal fails) and `BROKER_RATE_LIMITED` (the last send of an open trade's stop was refused

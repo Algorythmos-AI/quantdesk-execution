@@ -72,11 +72,11 @@ A re-post never answers 200 for an intent that did not take effect.
 
 ### Entries: 202 only when the broker's answer is known
 
-An entry is answered 202 only once the broker has it working (or filled). A send whose answer is lost, a 429, a 5xx,
-or a 4xx such as a 403 (wash-trade protection can answer 403 for an order the broker in fact placed) is first resolved
-by client order id within a bounded window: found placed, it is managed and protected like any order; found absent,
-the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not known yet, the answer is 503
-`OUTCOME_UNKNOWN`.
+An entry is answered 202 only once the broker has it working (or filled). A send whose answer is lost or is no order (not
+JSON, or JSON of another shape: LO-22), a 429, a 5xx, or a 4xx such as a 403 (wash-trade protection can answer 403 for an
+order the broker in fact placed) is first resolved by client order id within a bounded window: found placed, it is managed
+and protected like any order; found absent, the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not
+known yet, the answer is 503 `OUTCOME_UNKNOWN`.
 
 ### What each `kind` does
 
@@ -95,6 +95,8 @@ the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not know
   `"flat": false, "state": "exiting"` until the next poll. With a part sold it still is.
   It is the same when the lots were sold since the last poll, by an earlier exit or by the stop, and the stream has told it
   (DB-8): nothing is sent and nothing is paged. A `protect` is then refused with `NOT_OPEN`.
+  After `"flat": true` the same `exit` or `flatten` posted again is refused with 422 `NO_TRADE` if it sent no sell itself, for
+  its trade has closed, although the first answer was 202. One that did send a sell is answered `duplicate`.
 - `cancel` with `target_intent_id`: withdraw the target entry's working order (below).
 
 **Before any sell** the gateway reads the position fresh from the broker, sells at most its `qty_available`, and never
@@ -264,7 +266,8 @@ entry's.
   live, `done` once they have all ended, or the answer's status when it sent nothing.
 - `filled_qty`: an entry's bought quantity; for any other kind, the quantity its own legs sold.
 - `avg_entry`: the entry's average price. While its order has not told it, it can be the average of the position, and
-  changes once when the order tells its own; null when neither is known (docs/state-machine.md, FP-2).
+  changes when the order tells its own; null when neither is known (docs/state-machine.md, FP-2). With null the options
+  engine makes no exit of its own; the stop and the closes of this service do not need it.
 - `stop_order_id`: an entry's current protective stop at the broker (it changes when a `protect` moves it); null for
   other kinds.
 - `stop_pending`: for a `protect` answered `STOP_MOVE_DEFERRED` that still waits, the level that will be rested
