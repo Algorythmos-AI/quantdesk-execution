@@ -936,6 +936,26 @@ and `Pager` on a tmp root, a failing mock wire and a clock the test moves; the s
 - `test_f3_the_backstop_job_fails_loudly_when_every_try_fails` (unit/test_live_path_loopholes.py)
 - `test_f3_the_backstop_job_retries_with_backoff_then_sends` (unit/test_live_path_loopholes.py)
 
+### DNE-1 (our own contract is instructed although the list of positions is bad)
+
+- `test_dne1_a_bad_row_beside_our_good_one_gives_one_instruction` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_a_contract_that_expires_later_is_not_instructed` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_a_restart_between_two_tries_instructs_again_and_no_more` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_a_service_started_late_still_tries_and_still_pages` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_a_trade_sold_already_is_refused_and_paged_and_nothing_else` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_a_whole_answer_ends_the_pause_at_once` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_in_a_usual_day_the_last_try_lies_before_three` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_named_limit_with_just_the_calls_of_one_close_left_the_close_waits_for_the_next_minute` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_our_contract_is_instructed_on_its_last_day` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_the_backstop_job_instructs_our_contract_and_fails_loudly` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_the_backstop_jobs_own_process_knows_our_trades` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_the_first_whole_answer_ends_the_sweep_as_done` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_the_instruction_holds_no_close_back` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_the_pause_after_a_refusal_runs_on_the_monotonic_clock` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_with_no_call_left_at_all_it_is_asked_again_and_a_sweep_that_never_got_one_pages` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_with_no_routine_call_left_it_is_sent_once_and_the_close_is_as_soon` (unit/test_own_contract_not_exercised.py)
+- `test_dne1_with_no_trusted_calendar_nothing_is_picked` (unit/test_own_contract_not_exercised.py)
+
 ### F4 (broker-rejected entries: coded, counted, paged once per class)
 
 - `test_f4_a_re_post_of_a_rejected_entry_is_counted_once` (unit/test_live_path_loopholes.py)
