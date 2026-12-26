@@ -176,7 +176,7 @@ class NetRig(Rig):
         if isinstance(mode, int):
             if mode == 503 and kind == "place":
                 self._place(body)  # taken all the same
-            return httpx.Response(mode, json={"message": "no"}, headers={"retry-after": "5"} if mode == 429 else {})
+            return httpx.Response(mode, json={"message": "no"}, headers={"retry-after": __import__("os").environ.get("PAUSE", "5")} if mode == 429 else {})
         if kind == "place":
             res = self._place(body)
             if mode == "twice":
