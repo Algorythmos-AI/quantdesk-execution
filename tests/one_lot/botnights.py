@@ -234,25 +234,60 @@ def night(seed, lax, tmp):
             r.b.clock_skew = dt.timedelta(seconds=float(k2) if on_ else 0)
 
         r.on_time.append(skewed)
-    if os.environ.get("BADROW"):  # BADROW=<HH:MM:SS>/<s for which>: the positions answer has one row more, that says nothing of what is held
-        from quantdesk_execution.broker.alpaca import parse_position
-        from quantdesk_execution.broker.base import PositionRows
+    if os.environ.get("BADROW") or os.environ.get("OWNROW"):
+        # BADROW=<HH:MM:SS>/<s for which>: a foreign row more, that names no quantity
+        # OWNROW=<s after the purchase>/<s for which>/<list|single|both|gone|zero>: our own row names no quantity (gone: in the list it is no
+        # object; zero: plainly not held: no row, a 404)
+        # The rows go as raw JSON through the REAL AlpacaBroker.positions() and .position() of the commit under test: its own words, its errors.
+        import httpx
+        from doubles.adapter import verified_adapter
+        from pydantic import SecretStr
+        from quantdesk_core.config import Environment
 
-        w0, w1 = os.environ["BADROW"].split("/")
-        w0, kind, n.bad_rows = n.at(w0[:5], int(w0[6:8])), type(r.b), []
-        whole = kind.__dict__.get("positions") or kind.positions
+        kind, wire = type(r.b), {}
+        whole = kind.positions
+        n.own_rows, n.bad_rows = {"list": [], "single": []}, []
+        real = verified_adapter(
+            SecretStr("k"), SecretStr("s"), Environment.PAPER, monotonic=lambda: r.clock().timestamp(), sleep=lambda x: None,
+            transport=httpx.MockTransport(lambda q: httpx.Response(404 if wire["body"] is None else 200, json=wire["body"])),
+            budget=type("Free", (), {"take": lambda *a, **k: None, "__getattr__": lambda self, name: (lambda *a, **k: None)})(),
+        )
 
-        def with_bad_row(self, *x, **y):
-            rows = PositionRows(whole(self, *x, **y))
-            if 0 <= (r.clock() - w0).total_seconds() < float(w1):
-                rows.append(parse_position({"symbol": "SPY261218C00600000", "asset_class": "us_option"}))
-                rows.malformed = 1
-                n.bad_rows.append(str(r.clock())[11:19])
-            return rows
+        def raw(p):
+            return {"symbol": p.symbol, "qty": str(p.qty), "qty_available": str(p.qty_available), "side": "long" if p.qty >= 0 else "short",
+                    "avg_entry_price": str(p.avg_entry_price), "current_price": str(p.current_price), "asset_class": "us_option"}
 
-        kind.positions = with_bad_row  # below every wrapper that was put on the instance
+        def through_adapter(self, *x, **y):
+            rows, f, one = whole(self, *x, **y), sys._getframe(1), None
+            for _ in range(30):  # asked for one symbol, or for the list
+                if f is not None:
+                    if f.f_code.co_name == "position" or "position" in (f.f_locals.get("name"), f.f_locals.get("kind")):
+                        one = sym[0]
+                    f = f.f_back
+            body, mode = {p.symbol: raw(p) for p in rows}, None
+            if os.environ.get("OWNROW") and t0[0] is not None and sym[0] in body:
+                o0, o1, o2 = os.environ["OWNROW"].split("/")
+                if float(o0) <= at() < float(o0) + float(o1) and o2 != ("list" if one else "single"):
+                    mode = o2
+                    n.own_rows["single" if one else "list"].append(round(at()))
+                    body[sym[0]].pop("qty")
+            if one:
+                wire["body"] = None if mode == "zero" else body.get(one)
+                p = real.position(one)  # what it raises, the service gets
+                return [p] if p is not None else []
+            wire["body"] = [("no object" if mode == "gone" else v) for k, v in body.items() if not (mode == "zero" and k == sym[0])]
+            if os.environ.get("BADROW"):
+                w0, w1 = os.environ["BADROW"].split("/")
+                if 0 <= (r.clock() - n.at(w0[:5], int(w0[6:8]))).total_seconds() < float(w1):
+                    n.bad_rows.append(str(r.clock())[11:19])
+                    wire["body"].append({"symbol": "SPY261218C00600000", "asset_class": "us_option"})
+            return real.positions()
+
+        kind.positions = through_adapter
     if os.environ.get("KS"):  # KS=<s>: a full stop so long after the restart's death
         kill = dies[0] + float(os.environ["KS"])
+    elif os.environ.get("KILL"):  # a healthy night, too
+        kill = float(os.environ["KILL"])
     if os.environ.get("NOEXIT"):  # the bot's requests to sell are lost, so the lot is held until the service closes
         through = n._through
 
@@ -485,7 +520,7 @@ def night(seed, lax, tmp):
         "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],
         "actor": arming_actor[0], "signals": signals,
         "seed": seed, "prof": prof, "lax": lax, "bucket": bucket, "p": p, "begin": begin, "len": length, "slow": slow, "delay": delay, "latency": latency,
-        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0] or 0), dies[1]], "skewed": os.environ.get("SKEW"), "bad_rows": (lambda z: z and [len(z), z[0], z[-1]])(getattr(n, "bad_rows", None)), "shape": shape, "turn": round(turn),
+        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0] or 0), dies[1]], "skewed": os.environ.get("SKEW"), "own_rows": {k: v and [len(v), v[0], v[-1]] for k, v in getattr(n, "own_rows", {}).items()}, "bad_rows": (lambda z: z and [len(z), z[0], z[-1]])(getattr(n, "bad_rows", None)), "shape": shape, "turn": round(turn),
         "asked": t0[0] is not None, "buys": buys, "sells": sells, "low": m["low"], "end": [held, out], "bare": round(m["bare"]), "eps": eps, "over": round(m["over"]),
         "left_end": round(m["left"]), "secs": round(at()), "trades": [[t.state, t.held, t.exit_reason] for t in r.oms.trades.values()],
         "bot": [[x.active, x.fill, x.exit_reason] for x in n.r.plans] if n.r else None, "pages": first_page, "bot_pages": len(n.pages.keys()),
