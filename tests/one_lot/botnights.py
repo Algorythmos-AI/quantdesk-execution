@@ -412,6 +412,8 @@ def night(seed, lax, tmp):
         n.gateway_poll = gateway_poll
     n.run(until=UNTIL, arm_at=faulted.ARMED_AT)
     look()
+    if t0[0]:  # and what it put off itself for want of calls: only the trade's notes say so
+        nos += [[round((dt.datetime.fromisoformat(x[0]) - t0[0]).total_seconds(), 1), x[1]] for t in r.oms.trades.values() for x in t.notes if str(x[1]).endswith("DEFERRED_BUDGET")]
     held = int(n.b.pos.get(sym[0], [0])[0]) if sym[0] else 0
     buys = sum(o.filled for o in n.b.orders.values() if o.side == "buy")
     sells = sum(o.filled for o in n.b.orders.values() if o.side == "sell")
