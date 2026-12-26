@@ -54,6 +54,10 @@ def night(seed, lax, tmp):
     n = faulted.FaultedNight(tmp)
     r = n.rig
     r.lax = lax
+    if os.environ.get("EXP"):
+        n.contract_expires(dt.date.fromisoformat(os.environ["EXP"]))
+    if os.environ.get("KILL"):
+        kill = float(os.environ["KILL"])
     t0, sym = [None], [None]
 
     def at():
@@ -195,8 +199,10 @@ def night(seed, lax, tmp):
         "sales": [[o.type, o.status, o.filled, round((o.submitted_at - t0[0]).total_seconds()), str(o.submitted_at)[11:19], o.avg] for o in n.b.orders.values() if o.side == "sell"] if t0[0] else [],
         "plan": [[x.state, x.fill, x.exit_reason, x.notes[-2:]] for x in n.r.plans] if n.r else None,
         "answer": [(lambda v: v and [v.get("state"), v.get("status"), v.get("codes"), v.get("filled_qty"), v.get("held")])(r.gw.intent_view(x.entry_id, "options_clone")) for x in n.r.plans] if n.r else None,
-        "texts": [[t[0], t[2][:160], t[3]] for t in getattr(n.pages, "texts", [])],
+        "texts": [[t[0], t[2][:700], t[3]] for t in getattr(n.pages, "texts", [])],
         "day": [{k: x.get(k) for k in ("event", "ts", "day", "trades", "open", "flat", "flat_at_check", "exit_reason", "pnl")} for x in n.bot_rows() if x.get("event") in ("session_end", "verify_flat", "trade_closed")],
+        "symbol": sym[0], "page_rows": [[str(x.get("ts"))[11:19], x.get("key") or x.get("page") or str(x)[:200]] for x in n.bot_rows() if x.get("event") == "page"],
+        "no_stop": [[str(z[0])[11:19], z[1]] for z in n.without_a_stop()], "all_pages": sorted(set(r.pages)),
     }
 
 
