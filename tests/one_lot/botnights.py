@@ -101,7 +101,7 @@ def night(seed, lax, tmp):
         if acc[0] == "arm":
             acc_from[0] = n.at("09:47", 30) + dt.timedelta(seconds=off)
         if acc[0] == "before":  # the purchase of a healthy night is asked at 10:26:00
-            acc_from[0] = n.at("10:26") + dt.timedelta(seconds=(-50, -10, -1, 1)[k])
+            acc_from[0] = n.at("10:26") + dt.timedelta(seconds=(-50, -10, -1, 1)[k] if "OFF" not in os.environ else float(os.environ["OFF"]))
         if acc[0] == "close":
             acc_from[0] = n.at("15:50") + dt.timedelta(seconds=(-600, -45, -3, 1)[k])
         if acc[0] == "kill":
@@ -128,7 +128,7 @@ def night(seed, lax, tmp):
                 acc_from[0] = t0[0] + dt.timedelta(seconds=200 + off)
             if acc[0] == "exit" and at() >= 310 + off:
                 acc_from[0] = r.clock()
-        if kind != "account" or acc_from[0] is None:
+        if kind not in os.environ.get("READS", "account").split(",") or acc_from[0] is None:
             return None
         if not 0 <= (r.clock() - acc_from[0]).total_seconds() < float(acc[1]):
             return None
