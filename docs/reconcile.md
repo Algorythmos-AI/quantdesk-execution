@@ -333,6 +333,33 @@ lots of that symbol, new sells go out for them. A cure that takes such a row as 
 stop that had ended without a fill was then not known to have ended, and the lot had neither for as long as the fault lasted
 (585 s in a fault of 600 s, 3 s without the cure).
 
+The other side of the same limit, a row of our STOP without `filled_qty`: the stop has sold, the stream does not tell it, its
+lookups fail or do not say the number, and the row of the order list leaves it out. The row is read as "ended, nothing sold".
+When the positions still show the lot 3 s or more after the sale, a second stop is sent (4.6 s into the scene, the first one
+had sold at 2.0 s). At a broker that takes it the account ends one contract SHORT: `SHORT_POSITION` is paged at 15.8 s and rings
+in the quiet hours, with `LATCH_UNPROTECTED` and the disarm. **The service does not close the short** (none of these runs did in
+700 s): it has to be bought back at the broker by hand. A broker that refuses to sell more than is held keeps the account flat;
+it is then still asked, by up to three stops and one sell, and the service latches and disarms at 8.8 s.
+
+Both sides, runs of one contract, `06194b5` being the release before this one:
+
+| What is missing, and where | Lookups | `06194b5` | This version |
+|---|---|---|---|
+| buy's row without the number: lot held, forgotten, no stop | fail | 0 of 35 | **11 of 35** |
+| same | answer without the number | 15 of 35 | 11 of 35 |
+| stop's row without the number, broker takes the order: account short | fail | 0 of 14 | **10 of 14**, one contract |
+| same | answer without the number | 12 of 14, up to two contracts | 10 of 14, one contract |
+| list whole, broker takes the order: account short | answer without the number | 12 of 14, up to two contracts | 0 of 14 |
+| any of the stop's cases, broker refuses more than is held: account short | either | 0 of 14 | 0 of 14 |
+| stop's row without the number, broker refuses: it is ASKED for more than is held | fail | 0 of 14 | **10 of 14** |
+| same | answer without the number | 12 of 14 | 10 of 14 |
+| list whole, broker refuses: it is asked for more than is held | answer without the number | 12 of 14 | 0 of 14 |
+
+So this version is **worse than `06194b5` when the lookups fail**, and better or equal otherwise. The zeros of `06194b5` with failing
+lookups say little about its reading of such a row: it did not ask for the list in those runs. With positions that are right within
+2 s of the sale this version sent no second stop in any cell. No real broker has been seen to leave the number out, and whether one
+takes a sell beyond what is held, after the lot has gone, is not known (`docs/alpaca-facts.md` has one refusal, with the lot still held).
+
 A named limit, the open orders: one unreadable row in that list holds every close back. `BROKER_VIEW_STALE` is paged. Once
 the last view is 30 s old an exit is refused `BROKER_UNREADABLE`, kill 3 and the session's end wait, and a stop that rests
 goes on resting. All of it goes on by itself once the list can be read, except an engine's exit, which the engine must post
