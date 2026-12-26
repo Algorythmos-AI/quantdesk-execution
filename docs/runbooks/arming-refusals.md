@@ -301,7 +301,9 @@ is a report: the file is the control, and a report that fails changes nothing an
 writing. It is written after a poll that got a new whole view of the broker, or, with a trade open, the orders and the positions
 read for the closes while no whole view can be had (docs/reconcile.md), and at no other time. A file whose `as_of`
 is old means the broker has not been read since (`BROKER_VIEW_STALE`, `BROKER_UNREACHABLE`), the account is not verified,
-or the disk does not take it (log line `flat_view_unwritten`): never edit it. `working_orders` also counts an order this
+the disk does not take it (log line `flat_view_unwritten`), or the broker's answers hold a row that says nothing (no object,
+no quantity that reads as a number, no client order id, or one symbol twice): then nobody knows what is held, and the host
+does not arm until a whole answer has come. Never edit the file. A part of a share counts as a position. `working_orders` also counts an order this
 service sent whose fate is not known yet.
 
 The 16:45 job judges the first automatic night (`auto_night` in its log), and only after that day's close by the calendar

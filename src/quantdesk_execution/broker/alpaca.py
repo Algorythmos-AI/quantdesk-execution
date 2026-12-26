@@ -593,9 +593,18 @@ class AlpacaBroker:
         return self._read(path, params, pool="relay")
 
     def position(self, symbol: str) -> Position | None:
-        """One fresh position read before a sell (review B d). None when the account holds none (404)."""
-        p = self._read(f"/v2/positions/{quote(symbol, safe='')}", none_on_404=True, pool="protect")
-        return None if p is None else parse_position(p)
+        """One fresh position read before a sell (review B d). None when the account holds none (404). FW-2: an answer
+        without a quantity that reads as a number is a failed read, never "0 held"."""
+        try:
+            p = self._read(f"/v2/positions/{quote(symbol, safe='')}", pool="protect")
+        except BrokerRejected as e:
+            if e.status == 404:
+                return None
+            raise
+        got = parse_position(p) if isinstance(p, Mapping) else None
+        if got is None or got.broker_qty is None:
+            raise TransportError("BAD_POSITION")
+        return got
 
     def calendar(self, start: dt.date, end: dt.date) -> list[dict[str, str]]:
         raw = self._read("/v2/calendar", {"start": start.isoformat(), "end": end.isoformat()}, timeout=CALENDAR_TIMEOUT)

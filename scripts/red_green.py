@@ -28241,6 +28241,104 @@ BREAKS += [
 ]
 
 
+BREAKS += [
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_a_position_row_that_says_nothing_is_not_a_flat_account[null]",
+        "auto_arm/flat_view.py",
+        "the mark is not looked at",
+        (" or not gw._view_whole", ""),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_a_position_row_that_says_nothing_is_not_a_flat_account[quantity-text]",
+        "gateway.py",
+        "a bad positions row is not counted",
+        (' and not getattr(positions, "malformed", 0)', ""),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_an_order_row_that_says_nothing_is_not_no_working_order[null-alone]",
+        "gateway.py",
+        "a bad order row is not counted",
+        ('not getattr(orders, "malformed", 0) and ', ""),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_two_rows_of_one_symbol_are_not_a_whole_read[0]",
+        "gateway.py",
+        "a second row of a symbol hides the first",
+        ("return read and len({p.symbol for p in positions}) == len(positions)", "return read"),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_a_part_of_a_share_is_a_position[0.5]",
+        "auto_arm/flat_view.py",
+        "a part of a share is nothing held",
+        ("if p.is_held)", "if p.qty != 0)"),
+    ),
+    b(
+        "FW-1",
+        "unit/test_flat_view_whole.py::test_fw1_the_reads_for_the_closes_are_judged_the_same[positions]",
+        "gateway.py",
+        "the reads for the closes keep the mark of the view before",
+        ("        self._view_whole = _read_whole(open_orders, held)\n", ""),
+    ),
+]
+
+
+BREAKS += [
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_the_resting_stop_stays[3-null]",
+        "gateway.py",
+        "a row of ours that was not read is 0 held",
+        (
+            '                raise TransportError("BAD_POSITIONS")\n        return got',
+            "                pass\n        return got",
+        ),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_our_unread_row_goes_the_way_of_a_failed_read[nothing]",
+        "gateway.py",
+        "the reads for the closes take an unread row of ours for 0 held",
+        ("            positions = self._by_symbol(held)\n", "            positions = {p.symbol: p for p in held}\n"),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_a_second_unreadable_row_of_our_symbol[True]",
+        "gateway.py",
+        "an unreadable last row of our symbol is 0 held",
+        ("if any(p is None or p.broker_qty is None for p in ours)", "if any(p is None for p in ours)"),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_a_bad_row_beside_our_good_one_holds_no_close_back[exit-null]",
+        "gateway.py",
+        "any bad row fails the read",
+        ("            if any(p is None or p.broker_qty is None for p in ours):\n", "            if list(ours):\n"),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_one_position_that_says_nothing_is_a_failed_read[quantity-text]",
+        "broker/alpaca.py",
+        "the fresh read before a sell takes it for 0 held",
+        ("if got is None or got.broker_qty is None:", "if got is None:"),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_one_position_that_says_nothing_is_a_failed_read[null]",
+        "broker/alpaca.py",
+        "a null answer is no position",
+        (
+            "                return None\n            raise\n        got = parse_position(p)",
+            "                return None\n            raise\n        if p is None:\n            return None\n        got = parse_position(p)",
+        ),
+    ),
+]
+
+
 def main(argv: list[str]) -> int:
     out_path = None
     if argv[:1] == ["--write"]:
