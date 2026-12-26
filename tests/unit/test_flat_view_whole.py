@@ -6,6 +6,8 @@ The rows come through the real adapter; everything else is the double's."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -152,6 +154,7 @@ def test_fw1_the_reads_for_the_closes_are_judged_the_same(
     def one_bad() -> Any:
         orders, rows = whole()
         bad = type("Rows", (list,), {"malformed": 1})
+        rows = [replace(p, broker_qty=Decimal(p.qty)) for p in rows]  # our own row was read
         return (orders, bad(rows)) if which == "positions" else (bad(orders), rows)
 
     monkeypatch.setattr(d.b, "account", down)

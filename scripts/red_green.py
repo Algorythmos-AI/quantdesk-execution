@@ -28287,6 +28287,58 @@ BREAKS += [
 ]
 
 
+BREAKS += [
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_the_resting_stop_stays[3-null]",
+        "gateway.py",
+        "a row of ours that was not read is 0 held",
+        (
+            '                raise TransportError("BAD_POSITIONS")\n        return got',
+            "                pass\n        return got",
+        ),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_our_unread_row_goes_the_way_of_a_failed_read[nothing]",
+        "gateway.py",
+        "the reads for the closes take an unread row of ours for 0 held",
+        ("            positions = self._by_symbol(held)\n", "            positions = {p.symbol: p for p in held}\n"),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_a_second_unreadable_row_of_our_symbol[True]",
+        "gateway.py",
+        "an unreadable last row of our symbol is 0 held",
+        ("if any(p is None or p.broker_qty is None for p in ours)", "if any(p is None for p in ours)"),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_a_bad_row_beside_our_good_one_holds_no_close_back[exit-null]",
+        "gateway.py",
+        "any bad row fails the read",
+        ("            if any(p is None or p.broker_qty is None for p in ours):\n", "            if list(ours):\n"),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_one_position_that_says_nothing_is_a_failed_read[quantity-text]",
+        "broker/alpaca.py",
+        "the fresh read before a sell takes it for 0 held",
+        ("if got is None or got.broker_qty is None:", "if got is None:"),
+    ),
+    b(
+        "FW-2",
+        "unit/test_own_row_unread.py::test_fw2_one_position_that_says_nothing_is_a_failed_read[null]",
+        "broker/alpaca.py",
+        "a null answer is no position",
+        (
+            "                return None\n            raise\n        got = parse_position(p)",
+            "                return None\n            raise\n        if p is None:\n            return None\n        got = parse_position(p)",
+        ),
+    ),
+]
+
+
 def main(argv: list[str]) -> int:
     out_path = None
     if argv[:1] == ["--write"]:

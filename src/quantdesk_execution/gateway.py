@@ -1514,7 +1514,7 @@ class Gateway:
             open_orders = self._timed("open_orders", self.b.open_orders)
             self.trade_watch.orders(open_orders)  # QP: known though the next read fails. A page only; it never raises
             rows = self._timed("positions", self.b.positions)
-            positions = {p.symbol: p for p in rows}
+            positions = self._by_symbol(rows)
         except BrokerError as e:  # unreachable, or refused (a 401/403 key): no view, the poll goes on (QD-DEC-0005)
             if e.args[:1] == ("RATE_BUDGET",):
                 self._closing_view()
@@ -1575,17 +1575,29 @@ class Gateway:
         self._closing_asked, self._closing_failed = self.monotonic(), True
         try:
             open_orders, held = self._timed("closing_reads", self.b.closing_reads)
+            positions = self._by_symbol(held)
         except BrokerError as e:
             if e.args[:1] in NOT_SENT:
                 self._closing_asked, self._closing_failed = before
             return
         self._closing_failed = False
-        self.open_orders, self.positions = open_orders, {p.symbol: p for p in held}
+        self.open_orders, self.positions = open_orders, positions
         self._positions_at = self.now()
         self._view_whole = _read_whole(open_orders, held)
         self.trade_watch.orders(open_orders)  # QP: as in `_view`
         self.oms.s.snapshot(open_orders)
         self._closing_at = self.monotonic()
+
+    def _by_symbol(self, rows: list[Position]) -> dict[str, Position]:
+        """The positions answer, one row a symbol. FW-2: with a row that says nothing in it, and none that can be read
+        for a trade that holds lots, that trade's own row was not read: a failed read, never "0 held". Beside a good
+        row of ours a bad one changes nothing: it never stands in front of a close."""
+        got = {p.symbol: p for p in rows}
+        if getattr(rows, "malformed", 0):
+            ours = (got.get(t.symbol) for t in self.oms.active() if t.held > 0)
+            if any(p is None or p.broker_qty is None for p in ours):
+                raise TransportError("BAD_POSITIONS")
+        return got
 
     def _may_close(self) -> bool:
         """Whether the orders and positions held are recent enough for the stops, the exits and the kills."""
