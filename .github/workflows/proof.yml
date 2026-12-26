@@ -1,0 +1,120 @@
+name: proof
+# Throwaway, never to be merged: the repository's own mutation test, split over several machines.
+on: [pull_request]
+permissions:
+  contents: read
+env:
+  COMMIT: "0bf113d17d81f191774ac5bcdead3e4cf36094c7"
+  # left out by name: it lists the functions that send an order, and the mutants are more such functions
+  PYTEST_ADDOPTS: "--deselect=tests/unit/test_told_between_polls.py::test_db8_every_function_that_sends_a_sell_or_a_stop_books_first"
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: tool
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.COMMIT }}
+          path: repo
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - name: Install (hash-locked) and quantdesk-core at core.pin
+        working-directory: repo
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-mutation.txt
+          uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
+      - name: Make the mutants and run the whole suite once
+        working-directory: repo
+        run: .venv/bin/python -P ../tool/mutation-split/mut_split.py plan ../plan
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: plan
+          path: plan
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+  part:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: tool
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.COMMIT }}
+          path: repo
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - name: Install (hash-locked) and quantdesk-core at core.pin
+        working-directory: repo
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-mutation.txt
+          uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: plan
+          path: plan
+      - name: Test the mutants of this part
+        working-directory: repo
+        run: .venv/bin/python -P ../tool/mutation-split/mut_split.py part ../plan ${{ matrix.part }} ${{ strategy.job-total }} ../out
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: part-${{ matrix.part }}
+          path: out
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+  sum:
+    needs: [plan, part]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: tool
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.COMMIT }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: all
+      - name: Add up all parts; red unless every mutant has exactly one verdict
+        working-directory: repo
+        shell: bash
+        run: |
+          mkdir -p ../parts
+          find ../all -name 'part-*.json' -exec cp {} ../parts/ \;
+          python -P ../tool/mutation-split/mut_split.py sum ../all/plan ../parts 16 243488cc09bc372e4b3c09822eecf8504269af1e | tee ../sum.txt
+      - if: always()
+        run: tail -c 60000 sum.txt >> "$GITHUB_STEP_SUMMARY"
