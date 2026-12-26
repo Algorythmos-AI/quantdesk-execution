@@ -172,8 +172,13 @@ def test_db6_a_trade_whose_sell_sold_one_of_two_without_a_price_is_open_under_a_
     assert [n[1] for n in s.t.notes].count("REOPENED_AFTER_DATABASE_LOST") == by_this_rule
     sell.avg = price  # it comes late, for a sell that has long ended
     s.run_for(40)
-    assert s.t.sells == {sell.id: ["1", str(price)]} and not s.t.result_unknown
     assert s.t.state == "open" and s.t.held == 1 and s.stop_rests(1)
+    assert s.t.unpriced == {sell.id: 1} and s.t.result_unknown  # not asked for while the other lot is held (FP-2)
+    (stop,) = s.working("stop")
+    s.r.b.fill(stop.id, "1.50")
+    s.run_for(10)
+    assert s.t.state == "closed" and s.t.sells == {sell.id: ["1", str(price)], stop.id: ["1", "1.50"]}
+    assert not s.t.result_unknown
 
 
 @BACK

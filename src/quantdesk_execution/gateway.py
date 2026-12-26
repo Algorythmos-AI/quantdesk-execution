@@ -1768,6 +1768,8 @@ class Gateway:
                 self._expiry_rules()
             try:
                 self.oms.price_fills(self.ny_date().isoformat())
+                if account is not None:
+                    self.oms.entry_prices_shown(self.positions, self.ny_date().isoformat())
             except Exception as e:  # noqa: BLE001 — a price that cannot be booked never stops the poll
                 self._page_once(getattr(e, "code", "TRADE_SYNC_FAILED"))
             try:

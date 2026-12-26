@@ -211,10 +211,9 @@ not show, and every send of this one is refused by the lease.
 - **A named limit: no view at all.** While the open orders or the positions cannot be read nothing is closed and nothing
   is disarmed for a stop that was never confirmed (F7): no sell goes out on a view that is not there. `NO_KNOWN_STOP`
   rings about 62 s after the fill.
-- **A named limit: a restart while the entry's own stop has sold a part without a price.** `find_lost` takes the end of that
-  stop only with its price (FX-1), so after a restart the stock trade is held until the price comes: neither kill 3 nor the
-  session's end sells the rest, and no new stop is sent for it. Nothing is sold twice. Without a restart the rest is stopped
-  and sold as ever (FP-1).
+- **A restart while the entry's own stop has sold lots without a price (FX-11).** The stock trade is held until the broker
+  tells how many that stop sold (FX-1), not for how much. Those lots are sold from then on (FP-1); the rest is closed, or
+  gets its stop, at once. While the count itself is not known the trade stays held: nothing is sold and no stop is sent.
 - **A named limit: a restart with the order list and the lookups by id both dead.** The trade is held for the list
   first (FX-4) and only then do the views count that show its stop gone: a stop rests again after about 272 s.
   `NO_STOP_ORDER_UNKNOWN` is paged after 8 s and `NO_KNOWN_STOP` after 58 s.
@@ -333,8 +332,32 @@ position is gone has not been seen. And while the stop's own lookups and the ord
 wait for as long as that lasts: the stop rests on, and `EXIT_STOP_UNCONFIRMED` is paged.
 
 A fill the broker tells without its price (LO-19) is a fill: an option's stop rests at once, for its level comes from the
-intent. The price is asked for in two polls, then every 30 s, by the order's id and in the order list, until it is known, also
-for a trade that closed that day.
+intent. While no trade holds a lot the price is asked for in two polls, then every 30 s, by the order's id and in the order
+list, until it is known, also for a trade that closed that day.
+
+No price is asked for while any trade holds a lot (FP-2). A read without an answer takes 13 s, and the rule for a lost lease
+store sizes its cut-off by the slowest call of the last 120 s: after one such read, even seconds before the store was lost, it
+had no time left to close anything. What the stream or a poll tells is booked at once as ever, and the minute to
+`FILL_PRICE_MISSING` runs on.
+
+An engine works its trade only with the entry's price, so the trade gets it from the positions of the same poll, with no call
+(noted `ENTRY_PRICE_SHOWN`, no page): the average of the row, if the poll's own view came back whole, the row holds exactly the
+trade's lots, none of them is sold, its price is above 0, and no other trade on that symbol is open or was opened or closed
+that day. The order's own price takes its place when it is told (`ENTRY_PRICE_LATE`). It is a figure for the engine, the books
+and the limits; no stop, sell or size of this service comes from it.
+
+A named limit, how late a price can be: that of a sale, and that of an entry the row cannot give, is known only when the
+stream or a poll tells it, or once no trade holds a lot any more; with trades that overlap that can be the session's end.
+Until then: no entry is taken when a trade of the day sold lots (`RESULT_UNKNOWN`), that trade counts as nothing in the two
+limits of an engine, its stop's slippage is not judged, and the journal has no `fill` row of that order. For an entry the
+row cannot give, the engine has no price and runs none of its own exits: the trade has its stop, and is closed by kill 3, the
+session's end, the expiry and the other rules of this service.
+
+A named limit: a price read when nothing is held can still go unanswered, and for 120 s after it the rule for a lost store
+has as little time for a trade that is entered then: measured, that trade is not closed by the rule, and keeps its stop. A
+sale of the same day without its price takes no entry, so this is left to the price of an earlier day's sale, and to that
+of an entry whose price the row gave: its trade is over and its result known, so the next entry is taken, while its order
+is still asked for its own price every 30 s.
 
 A filled quantity is a fact about lots, the price is only for the books (FP-1). The lots a stop or a sell is told to have sold
 leave the trade at once (`Trade.held`), also when the order is the stop the broker made with a stock's entry, and whatever the

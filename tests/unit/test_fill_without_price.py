@@ -67,7 +67,7 @@ def test_lo19_the_stop_does_not_wait_for_the_price_of_the_fill(tmp_path: Path, a
     most = 124 if after == "a restart, no list" else 4
     assert polls(r, 180, every=2.0, until=lambda: bool(resting(r))) <= most
     t = r.oms.trades[t.trade_id]
-    assert resting(r) == [1] and t.held == 1 and t.avg_entry is None
+    assert resting(r) == [1] and t.held == 1 and r.outbox.legs[t.entry_cid].avg_price is None
     assert ("NO_KNOWN_STOP" in r.pages) == (most == 124)  # told after 62 s
 
 
@@ -97,7 +97,10 @@ def test_lo19_a_close_asked_while_the_order_list_is_unread_after_a_restart_sends
 
 @pytest.mark.parametrize("closed", [False, True], ids=["open", "closed meanwhile"])
 def test_lo19_the_price_comes_later_and_the_loss_counts(tmp_path: Path, closed: bool) -> None:
+    """The positions show no price either, so only the order's own counts: told by the stream, or read once all is sold."""
     r, t, back = _bought_blind(tmp_path)
+    rows = r.b.positions
+    r.b.positions = lambda *a, **kw: [replace(p, avg_entry_price=Decimal(0)) for p in rows(*a, **kw)]  # type: ignore[method-assign]
     counted = _counted(r)
     polls(r, 10, every=2.0)
     if closed:
@@ -106,6 +109,8 @@ def test_lo19_the_price_comes_later_and_the_loss_counts(tmp_path: Path, closed: 
         polls(r, 10, every=2.0)
         assert t.state == "closed" and t.realised() == 0
     back()
+    if not closed:
+        r.gw.on_trade_update(TradeUpdate("fill", r.b.view(r.b.rec(t.entry_cid)), Decimal("2.00"), 1, 1, "z", ""))
     polls(r, 40, every=2.0)
     assert t.avg_entry == Decimal("2.00")
     if not closed:
@@ -114,12 +119,20 @@ def test_lo19_the_price_comes_later_and_the_loss_counts(tmp_path: Path, closed: 
     assert t.state == "closed" and t.realised() == Decimal("-60") and counted[-1] == Decimal("-60")
 
 
+def _sold(r: Rig, t: Trade) -> None:
+    """The stop sells the lot at 1.40: with nothing held a price is asked for (FP-2)."""
+    r.b.fill(t.stop_broker_id, "1.40")
+    r.gw.on_trade_update(TradeUpdate("fill", r.b.view(r.b.rec(t.stop_broker_id)), Decimal("1.40"), 1, 1, "y", ""))
+
+
 def test_lo19_the_order_list_tells_the_price_when_no_lookup_answers(tmp_path: Path) -> None:
     r, t, _ = _bought_blind(tmp_path)
     net = RealReads(r)
     net.dead = lambda kind, key: kind in ("id", "cid")
+    polls(r, 4, every=2.0)
+    _sold(r, t)
     polls(r, 20, every=2.0)
-    assert t.avg_entry == Decimal("2.00") and [c[1] for c in net.calls].count("list") == 1
+    assert r.outbox.legs[t.entry_cid].avg_price == Decimal("2.00") and [c[1] for c in net.calls].count("list") == 1
 
 
 def test_lo19_the_fill_has_its_row_in_the_journal_once_its_price_is_known(tmp_path: Path) -> None:
@@ -128,6 +141,7 @@ def test_lo19_the_fill_has_its_row_in_the_journal_once_its_price_is_known(tmp_pa
     leg = r.outbox.legs[t.entry_cid]
     assert "fill" not in leg.history
     back()
+    _sold(r, t)
     polls(r, 40, every=2.0)
     assert leg.history.count("fill") == 1 and leg.avg_price == Decimal("2.00")
     r.restart()
@@ -157,4 +171,9 @@ def test_lo19_a_price_that_never_comes_costs_two_lookups_a_minute(tmp_path: Path
     polls(r, 4, every=2.0)
     n, entry = len(net.calls), r.b.rec(t.entry_cid).id
     polls(r, 120, every=2.0)
-    assert 3 <= len([c for c in net.calls[n:] if c[2] == entry]) <= 6 and resting(r) == [1]
+    assert [c for c in net.calls[n:] if c[2] == entry] == [] and resting(r) == [1]  # none while it is held (FP-2)
+    _sold(r, t)
+    polls(r, 4, every=2.0)
+    n = len(net.calls)
+    polls(r, 120, every=2.0)
+    assert 3 <= len([c for c in net.calls[n:] if c[2] == entry]) <= 6 and t.state == "closed"

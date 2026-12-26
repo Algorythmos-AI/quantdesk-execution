@@ -146,8 +146,8 @@ def test_lo12_a_buy_told_filled_without_its_price_has_its_stop_once_the_order_li
     polls(r, 10, every=2.0)
     t = r.oms.trades[t.trade_id]
     assert resting(r) == [1] and t.held == 1
-    # it was asked, once after the start's own search (FX-4): the fill on record had no price
-    assert [c[1] for c in net.calls].count("list") == 2
+    # by the start's own search (FX-4): with a lot held the list is not asked again for the fill's price (FP-2)
+    assert [c[1] for c in net.calls].count("list") == 1
 
 
 def test_lo12_a_buy_that_waits_unfilled_is_no_lot_without_a_stop(tmp_path: Path) -> None:
