@@ -451,8 +451,13 @@ class AlpacaBroker:
     def _paged_orders(self, params: dict[str, Any], pool: Pool = "routine") -> list[BrokerOrder]:
         out = OrderRows()
         q = {**params, "limit": PAGE, "direction": "asc", "nested": "false"}
-        for _ in range(MAX_PAGES):
-            raw = self._read("/v2/orders", q, pool=pool)
+        for n in range(MAX_PAGES):
+            try:
+                raw = self._read("/v2/orders", q, pool=pool)
+            except TransportError as e:
+                if n and pool == "priority" and e.args[:1] == ("RATE_BUDGET",):  # RL-1: pages were sent: that is a try
+                    raise TransportError("PAGES_NOT_READ") from e
+                raise
             if not isinstance(raw, list):
                 raise TransportError("BAD_ORDERS")
             try:

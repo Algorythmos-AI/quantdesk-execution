@@ -192,6 +192,8 @@ class OMS:
         self._list_since: dt.datetime | None = None  # the first time it was asked for with the lease held
         self._asks_failed = 0  # how many times it, or an entry's own stop, got no answer
         self._list_asked = False  # it has been asked for since the start, whatever came of it
+        self._lost_tries = 0  # RL-1: how many times it was sent as a priority read
+        self._lost_at: dt.datetime | None = None  # and when last
         # FX-1: the stock trades it started with, until what the entry's own stop filled is booked (`_read_own_stop`)
         self._no_own_stop: set[str] = set()
         self._late_refused: dict[
@@ -364,13 +366,30 @@ class OMS:
         self._asks_failed += not done
         return done
 
+    def _lost_list(self, since: dt.datetime) -> list[BrokerOrder]:
+        """RL-1: that list. The poll's own reads can take every routine call for minutes, and until it is read the
+        trades have no stop sent and no sell. So it may take a protective call when no routine one is left: at once,
+        and again after `ENTRY_LIST_S`, four times in any minute at most. Between those it is a routine read."""
+        now = self.s.resolver.steady()
+        wait = ENTRY_LIST_S[min(self._lost_tries, len(ENTRY_LIST_S)) - 1]
+        first = self._lost_at is None or (now - self._lost_at).total_seconds() >= wait
+        sent = first
+        try:
+            return self.s.b.orders_since(since, priority=first)
+        except Exception as e:
+            sent = first and e.args[:1] not in NOT_SENT  # one refused before it was sent is no try
+            raise
+        finally:  # one that is answered counts too: it can be a list nobody understands
+            if sent:
+                self._lost_tries, self._lost_at = self._lost_tries + 1, now
+
     def _read_list(self) -> bool:
         """The broker's order list, for `find_lost`. False: it could not be read, and nothing is known."""
         mine = {t.trade_id: t for t in self.active() if t.trade_id in self._list_due}
         if mine:
             day = min(dt.date.fromisoformat(t.date) for t in mine.values())
             try:
-                orders = self.s.b.orders_since(dt.datetime.combine(day, dt.time(), ET))
+                orders = self._lost_list(dt.datetime.combine(day, dt.time(), ET))
                 lost = lost_orders(orders, {i: t.symbol for i, t in mine.items()}, self._known())
                 for trade_id, kind, o in lost:
                     self._give_back(mine[trade_id], kind, o)

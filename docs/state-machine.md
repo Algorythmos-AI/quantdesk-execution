@@ -184,6 +184,17 @@ the start of the New York day the oldest open trade is from. With no trade open 
 process may send: until the lease of the process before has run out, that one can still send an order the list would
 not show, and every send of this one is refused by the lease.
 
+**The calls it takes (RL-1).** The poll's own reads can take every routine call for minutes, and a list that waited for
+one left a contract bought around a restart without a stop for 202 s. So when no routine call is left the list takes a
+protective one, never the last two: at once, and while it stays unread again after 5, 10, 20, then 30 s, four times in
+any minute at most. Between those it is asked at every poll as a routine read. A read refused before it was sent is no
+try; one cut off between two pages is, and so is one that is answered and not understood. A 429's cool-down does not
+hold these reads back; a list that answers 5xx has its own pause, which does. Each page of 500 orders is a call: a list
+of more than some 18 pages cannot be read while no routine call comes free, and each try then takes the protective calls
+down to the last two (a named limit; a day's list is one or two pages). The other reads that can hold a trade after a
+restart are as they were: the read of a stock entry's own stop (FX-1; no option has one) and the whole views that FX-4
+counts when the list stays dead wait for a routine call.
+
 - **What counts.** An order that carries our own client order id for a trade that is open, for that trade's contract
   and on the side its kind has (`outbox/adopt.py`), and that the outbox lacks. Never a position.
 - **What is done.** The order becomes a leg of its trade again (journalled, source `ORDER_LIST`), is tied to it as a

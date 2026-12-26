@@ -2140,13 +2140,13 @@ def test_v3_1_one_failed_look_in_the_history_is_asked_again_and_not_paged(tmp_pa
     r, t = _lost_sell(tmp_path)
     real, looks = r.b.orders_since, [0]
 
-    def once(after: dt.datetime) -> Any:
+    def once(after: dt.datetime, **_kw: Any) -> Any:
         looks[0] += 1
         if looks[0] == 1:
             raise TransportError("history")
         return real(after)
 
-    r.b.orders_since = once  # type: ignore[method-assign,assignment]
+    r.b.orders_since = once  # type: ignore[method-assign]
     polls(r, 60, until=lambda: looks[0] == 1)
     assert r.outbox.legs[t.exit_cids[-1]].unresolved and r.b.working(OCC) == []
     assert polls(r, 60, until=lambda: len(r.b.resting_stops(OCC)) == 1) <= 20

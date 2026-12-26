@@ -13,8 +13,9 @@ Order lookups (`get`, by client id) come in two kinds, and both use the routine 
     priority   the read-backs of the protective paths themselves (the stop read before its cancel, the confirmation
                of a cancel, the working sell followed to its end, a stop or sell leg whose send was not answered),
                the open orders and the positions read for the closes when no routine call is left (`closing_reads`),
-               and the order list read for an entry no lookup answers for, whose lots may have no stop (four a
-               minute at most, oms `ENTRY_LIST_S`: the poll's own reads leave the routine window next to nothing).
+               and the order list read for an entry no lookup answers for, whose lots may have no stop, and for the
+               trades a process starts with, which are held until it is read (RL-1): each four times a minute at most
+               (oms `ENTRY_LIST_S`: the poll's own reads leave the routine window next to nothing), each page a call.
                They may take any free protective call but the last SEND_RESERVE: however often a cancel's
                confirmation or a working sell is read back, a protective send (the sell, the stop rested again)
                still has a call.
