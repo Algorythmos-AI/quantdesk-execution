@@ -26,15 +26,32 @@ class R(NetRig):
     first_buy = None  # told of the first purchase asked
 
     def answer(self, q):
-        if q.method == "POST" and self.first_buy is not None:
+        if q.method == "POST":
             b = json.loads(q.content)
             if b.get("side") == "buy":
+                self.buys_sent = [*getattr(self, "buys_sent", []), [str(self.clock())[11:19], b["symbol"], b["client_order_id"][-9:]]]
                 told, self.first_buy = self.first_buy, None
-                told(b)
+                if told is not None:
+                    told(b)
         return super().answer(q)
 
 
 rigmod.Rig = R
+AUTO = os.environ.get("AUTO")  # AUTO=1: the night arms itself (the real chain, the cap on); AUTO=0: the owner arms
+if AUTO == "1":
+    from quantdesk_core.config import Environment
+    from quantdesk_core.safety import AccountPolicy
+    from unit import auto_arm_rig as proto
+    from unit.test_d032_env import LAB, PAPER_NUMBER
+
+    class A(proto.AutoRig):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)  # `Night` builds it again right after: with this account, as `auto_arm_rig.rig` does
+            self.b.account_number = PAPER_NUMBER
+            self.policy = AccountPolicy(env=Environment("paper"), account_ref="live-main", account_number=PAPER_NUMBER, deny=frozenset({LAB}))
+            proto.touch(self, self.clock() - dt.timedelta(days=1))
+
+    rigmod.Rig = A
 from tests.night import faulted  # noqa: E402
 
 
@@ -55,6 +72,67 @@ def night(seed, lax, tmp):
         prof, slow, delay, latency = "quiet", 0.0, 6, 0.0
     n = faulted.FaultedNight(tmp)
     r = n.rig
+    posts, bot_died, signals = [], [], []  # what the bot asked and was told; the buy orders sent towards the broker
+    if AUTO == "1":
+        def arms_itself():
+            r.verify_pager()
+            proto.issue(r)
+            day = r.gw.ny_date().isoformat()
+            doc = {"schema": "quantdesk-infra/arm-confirm@1", "ny_date": day, "ts": r.clock().isoformat(), "figures_sha256": proto.SHA}
+            due_confirm[0] = (r.clock() + dt.timedelta(seconds=10), r.decisions / f"{day}.confirm.json", doc)
+
+        due_confirm = [None]
+
+        def confirms():
+            if due_confirm[0] and r.clock() >= due_confirm[0][0]:
+                _, f, doc = due_confirm[0]
+                due_confirm[0] = None
+                f.write_text(json.dumps({**doc, "ts": r.clock().isoformat()}), encoding="utf-8")
+
+        n.owner_arms = arms_itself
+        r.on_time.append(confirms)
+    if os.environ.get("SECOND"):  # a second signal at the same level: SECOND flat bars, a dip under 581, the break, the touch, the close away
+        n.script.m.path = [*n.script.m.path, *[581.4] * int(os.environ["SECOND"]), 580.8, 580.8, 581.25, 581.15, 581.4]
+        if os.environ.get("BOTDIES"):  # the bot's process ends at this time and starts again 20 s later
+            bot_at = n.at(os.environ["BOTDIES"])
+            step = n.bot_step
+
+            def bot_step():
+                if not bot_died and r.clock() >= bot_at:
+                    bot_died.append(str(r.clock())[11:19])
+                    n.bot_starts()
+                    return
+                step()
+
+            n.bot_step = bot_step
+        told_through = n._through
+
+        def told(request):
+            got = told_through(request)
+            if request.method == "POST" and request.url.path == "/v1/intents":
+                q, v = json.loads(request.content), json.loads(got.content or b"{}")
+                q = q.get("intent", q)
+                posts.append([str(r.clock())[11:19], q.get("kind"), str(q.get("intent_id"))[-6:], q.get("symbol") or (q.get("option") or {}).get("occ"), got.status_code, v.get("status"), v.get("codes")])
+            return got
+
+        n._through = told
+        starts = n.bot_starts
+
+        def bot_starts():
+            starts()
+            real = n.r.decision
+
+            def decision(rec):
+                if rec.get("signals"):
+                    signals.append([str(r.clock())[11:19], rec["action"], [[z["setup"], z.get("level"), z.get("reason"), z.get("failed"), z.get("already")] for z in rec["signals"]]])
+                return real(rec)
+
+            n.r.decision = decision
+            if os.environ.get("BLIND"):  # the bot looks past its own switch, so the order service itself is asked
+                off = n.r.all_off
+                n.r.all_off = lambda: {} if r.clock() >= n.at("11:00") else off()
+
+        n.bot_starts = bot_starts
     r.lax = lax
     if os.environ.get("EXP"):
         n.contract_expires(dt.date.fromisoformat(os.environ["EXP"]))
@@ -72,7 +150,7 @@ def night(seed, lax, tmp):
 
         def bid(_t):
             a = at() - turn
-            if a <= 0 or shape == "flat":
+            if a <= 0 or shape == "flat" or (os.environ.get("SECOND") and a > 1200):  # by the second signal the price is back
                 return base
             if shape == "fall":
                 return max(base * (1 - a / 200), 0.05)
@@ -85,11 +163,21 @@ def night(seed, lax, tmp):
         n.script.bid_paths[sym[0]] = bid
 
     r.first_buy = first
+    arming_actor = [None]
+
+    def actor():
+        if r.gw.arming is not None:
+            arming_actor[0] = r.gw.arming.actor
+
+    r.on_time.append(actor)
 
     late_one = [False]
     if os.environ.get("LATE"):  # only the first purchase is late: its answer is lost, it reaches the broker LATE s after it was sent
         prof, slow, latency, kill, dies, shape = "late", 0.0, 0.0, None, None, "flat"
         delay, live, fill_after = float(os.environ["LATE"]), seed % 2 == 0, (0, 10)[seed // 2 % 2]
+        shape, turn = os.environ.get("SHAPE", "flat"), float(os.environ.get("TURN", 150))
+        if os.environ.get("DIES"):  # DIES=<s after the purchase>:<s down>
+            dies = tuple(float(x) for x in os.environ["DIES"].split(":"))
 
     acc, acc_from, acc_asked = os.environ.get("ACC", "").split(":"), [None], [0, 0]  # ACC=<where>:<seconds>:<503|429|403|none|slow>
     if acc[0]:  # ONLY the account read fails; the orders, the positions and the sends all answer
@@ -279,7 +367,14 @@ def night(seed, lax, tmp):
             print(round((e[0] - t0[0]).total_seconds(), 1), *e[1:])
         for o in n.b.orders.values():
             print("ORDER", o.id, o.side, o.type, o.qty, o.status, o.filled, round((o.submitted_at - t0[0]).total_seconds(), 1), o.limit, o.stop, o.avg)
+    if os.environ.get("ROWS"):
+        for x in n.bot_rows():
+            if str(x.get("ts"))[11:16] >= os.environ["ROWS"]:
+                print("ROW", json.dumps(x, default=str)[:420])
     return {
+        "posts": posts, "buy_posts": getattr(r, "buys_sent", []), "bot_died": bot_died, "auto": AUTO, "died": [str(x)[11:19] for x in n.died_at],
+        "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],
+        "actor": arming_actor[0], "signals": signals,
         "seed": seed, "prof": prof, "lax": lax, "bucket": bucket, "p": p, "begin": begin, "len": length, "slow": slow, "delay": delay, "latency": latency,
         "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0]), dies[1]], "shape": shape, "turn": round(turn),
         "asked": t0[0] is not None, "buys": buys, "sells": sells, "low": m["low"], "end": [held, out], "bare": round(m["bare"]), "eps": eps, "over": round(m["over"]),

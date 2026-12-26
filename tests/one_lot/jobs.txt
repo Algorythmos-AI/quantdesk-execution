@@ -1,8 +1,84 @@
-21cfc45e64c2085169b4dc990f6b9340e5a7294c|SAME=1177 tests/botnights.py 3000 25 strict
-5433543fec2e97d0d54053bebcd3feef0b639467|SAME=1177 tests/botnights.py 3000 25 strict
-21cfc45e64c2085169b4dc990f6b9340e5a7294c|SAME=1177 tests/botnights.py 3025 25 strict
-5433543fec2e97d0d54053bebcd3feef0b639467|SAME=1177 tests/botnights.py 3025 25 strict
-21cfc45e64c2085169b4dc990f6b9340e5a7294c|SAME=1065 tests/botnights.py 3000 25 strict
-5433543fec2e97d0d54053bebcd3feef0b639467|SAME=1065 tests/botnights.py 3000 25 strict
-21cfc45e64c2085169b4dc990f6b9340e5a7294c|SAME=1065 tests/botnights.py 3025 25 strict
-5433543fec2e97d0d54053bebcd3feef0b639467|SAME=1065 tests/botnights.py 3025 25 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=10 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=10 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=20 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=20 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=45 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=45 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=80 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=80 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=flat AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=flat AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=flat AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=flat AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=flat AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=flat AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=flat AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=flat AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=flat AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=flat AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=flat AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=flat AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=flat AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=flat AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=flat AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=flat AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=flat AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=flat AUTO=1 DIES=60:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=10 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=10 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=20 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=20 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=45 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=45 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=80 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=80 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=rise AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=rise AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=rise AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=rise AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=rise AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=rise AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=rise AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=rise AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=rise AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=rise AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=rise AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=rise AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=rise AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=rise AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=rise AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=rise AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=rise AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=rise AUTO=1 DIES=60:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=10 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=10 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=20 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=20 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=45 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=45 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=80 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=80 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=crash AUTO=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=crash AUTO=0 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=crash AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=crash AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=crash AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=crash AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=3 SHAPE=crash AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=crash AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=crash AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=crash AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=crash AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=30 SHAPE=crash AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=crash AUTO=1 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=crash AUTO=1 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=crash AUTO=0 DIES=1440:10 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=crash AUTO=0 BOTDIES=10:50 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=crash AUTO=1 DIES=1440:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SECOND=15 LATE=110 SHAPE=crash AUTO=1 DIES=60:10 BLIND=1 tests/botnights.py 0 4 strict 11:16
