@@ -3292,3 +3292,17 @@ session's end all waited for the account.
 - `test_fv1_through_the_real_adapter_and_its_call_budget`
 - `test_fv1_an_account_read_that_hangs_leaves_time_for_the_closes`
 - `test_fv1_a_broker_that_answers_nothing_costs_one_more_time_out_in_half_a_minute`
+
+## FV-2: a disarm file that cannot be read (unit/test_disarm_file_damaged.py)
+
+The journal could not take the disarm and the file that did is damaged. A restart used to bring the arming back armed.
+
+- `test_fv2_a_damaged_file_never_brings_the_arming_back_armed`
+- `test_fv2_a_file_that_may_not_be_read`
+- `test_fv2_a_file_that_reads_brings_back_its_own_disarm`
+- `test_fv2_no_file_or_another_arming_s_file_is_the_usual_state`
+- `test_fv2_a_disarm_the_journal_has_too_is_kept_beside_it`
+- `test_fv2_the_armed_marker_goes_while_the_restore_still_waits`
+- `test_fv2_his_next_arming_is_taken`
+- `test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start`
+- `test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm`

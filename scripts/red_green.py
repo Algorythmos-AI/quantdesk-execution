@@ -1270,7 +1270,7 @@ BREAKS += [
         "gateway.py",
         "an arming that was disarmed keeps the marker while the source cannot be read",
         (
-            "        if self._journal_disarms or self._saved_disarms(raw):\n            return False\n",
+            "        if self._journal_disarms or self._saved_disarms(raw) or self._disarms_damaged():\n            return False\n",
             "",
         ),
     ),
@@ -28058,6 +28058,89 @@ BREAKS += [
         (
             "if asked or self._may_close() or not self.oms.active():\n            return",
             "if asked or self._may_close():\n            return",
+        ),
+    ),
+]
+
+DD = "unit/test_disarm_file_damaged.py"
+BREAKS += [
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[torn]",
+        "gateway.py",
+        "a damaged file brings the arming back armed",
+        ("if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take", "if False:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_file_that_may_not_be_read",
+        "gateway.py",
+        "a damaged file brings the arming back armed",
+        ("if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take", "if False:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_disarm_the_journal_has_too_is_kept_beside_it",
+        "gateway.py",
+        "a damaged file brings the arming back armed",
+        ("if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take", "if False:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_the_armed_marker_goes_while_the_restore_still_waits",
+        "gateway.py",
+        "a restore that will come back disarmed still counts as one that waits",
+        (" or self._disarms_damaged():\n            return False", ":\n            return False"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_no_file_or_another_arming_s_file_is_the_usual_state[None]",
+        "gateway.py",
+        "no file counts as a damaged one",
+        (
+            "except FileNotFoundError:\n            return False\n        except (OSError, ValueError, KeyError, TypeError, RecursionError):\n            return True",
+            "except (OSError, ValueError, KeyError, TypeError, RecursionError):\n            return True",
+        ),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_file_that_may_not_be_read",
+        "gateway.py",
+        "a file that may not be read counts as none",
+        (
+            "except (OSError, ValueError, KeyError, TypeError, RecursionError):\n            return True",
+            "except (ValueError, KeyError, TypeError, RecursionError):\n            return True\n        except OSError:\n            return False",
+        ),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[codes a list]",
+        "gateway.py",
+        "a file whose disarms are no table reads as whole",
+        ('isinstance(d["codes"], dict)', '"codes" in d'),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[arming a number]",
+        "gateway.py",
+        "a file whose arming is no text reads as whole",
+        ('isinstance(d["arm"], str | None)', '"arm" in d'),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start",
+        "gateway.py",
+        "a damaged file stays under a new arming",
+        ("if over or self._disarms_damaged():", "if over:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm",
+        "gateway.py",
+        "a damaged file stays when the journal had the same disarm",
+        (
+            "                self._persist_disarms()  # also when the journal had that disarm already: whole from here on\n",
+            "",
         ),
     ),
 ]

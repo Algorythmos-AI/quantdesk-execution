@@ -904,6 +904,17 @@ class Gateway:
         except (OSError, ValueError, TypeError, AttributeError, RecursionError):
             return over
 
+    def _disarms_damaged(self) -> bool:
+        """FV-2: `disarms.json` is there and cannot be read as one, so what it held is not known. No file is the usual
+        state: nothing was ever disarmed."""
+        try:
+            d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
+            return not (isinstance(d["arm"], str | None) and isinstance(d["codes"], dict))
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            return True
+
     def _saved_over(self) -> tuple[str | None, dict[str, str]]:
         """What the last process kept with an arming it may not have taken (`_hold_over`)."""
         try:
@@ -1007,7 +1018,7 @@ class Gateway:
         raw = self._journal_arm
         if self.arming is not None or raw is None or self._journal_arm_gone or auto_arm.raw_is_auto(raw):
             return False  # (an automatic arming is never restored, so its restore is never "late")
-        if self._journal_disarms or self._saved_disarms(raw):
+        if self._journal_disarms or self._saved_disarms(raw) or self._disarms_damaged():
             return False
         try:
             if ArmingRecord.from_dict(json.loads(raw)).expires_at <= self.now():
@@ -1192,6 +1203,9 @@ class Gateway:
             self._size_floor(rec)
             self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
             self.latch_fault = str(DisarmReason.LATCH) in self.disarmed and self._saved_latch_fault(raw)
+            if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take
+                self.disarm(DisarmReason.JOURNAL_FAILURE)
+                self._persist_disarms()  # also when the journal had that disarm already: whole from here on
             self._marker(self.armed())
             return
         codes = judged if judged is not None else self.pre_arm_codes(rec, account)
@@ -1220,6 +1234,7 @@ class Gateway:
         if over:  # after its own row in the journal, where a restart looks for them
             for code in sorted(over):
                 self._disarm_row(code)
+        if over or self._disarms_damaged():  # a damaged one is of an earlier arming: it must not disarm this one later
             self._persist_disarms()
         self._marker(self.armed())
         self.auto.settle([])
