@@ -120,12 +120,31 @@ def night(seed, lax, tmp):
 
         n._through = no_exit
 
+    db = float(os.environ.get("DBL", 0))  # the database is gone for DBL seconds, from `db_off` after the account went
+    db_off = (-90, -20, 20, 60)[seed // 2 % 4]
+    if db:
+        store = r.lease_store
+
+        def gone():
+            return acc_from[0] is not None and db_off <= (r.clock() - acc_from[0]).total_seconds() < db_off + db
+
+        def wrap(real):
+            def call(*a):
+                if gone():
+                    raise ConnectionError("db down")
+                return real(*a)
+            return call
+
+        store.acquire, store.current = wrap(store.acquire), wrap(store.current)
+
     def acc_fault(kind):
         if kind == "account":
             acc_asked[1] += 1
         if t0[0] is not None and acc_from[0] is None:
             if acc[0] in ("held", "restart"):
                 acc_from[0] = t0[0] + dt.timedelta(seconds=120)
+            if acc[0] == "exit" and db:
+                acc_from[0] = t0[0] + dt.timedelta(seconds=310 + off)
             if acc[0] == "kill":
                 acc_from[0] = t0[0] + dt.timedelta(seconds=200 + off)
             if acc[0] == "exit" and at() >= 310 + off:
@@ -261,7 +280,7 @@ def night(seed, lax, tmp):
         "answer": [(lambda v: v and [v.get("state"), v.get("status"), v.get("codes"), v.get("filled_qty"), v.get("held")])(r.gw.intent_view(x.entry_id, "options_clone")) for x in n.r.plans] if n.r else None,
         "texts": [[t[0], t[2][:700], t[3]] for t in getattr(n.pages, "texts", [])],
         "day": [{k: x.get(k) for k in ("event", "ts", "day", "trades", "open", "flat", "flat_at_check", "exit_reason", "pnl")} for x in n.bot_rows() if x.get("event") in ("session_end", "verify_flat", "trade_closed")],
-        "acc": acc, "acc_from": acc_from[0] and str(acc_from[0])[11:19], "acc_asked": acc_asked, "bought_at": t0[0] and str(t0[0])[11:19],
+        "acc": acc, "acc_from": acc_from[0] and str(acc_from[0])[11:19], "acc_asked": acc_asked, "db": db and [db_off, db], "bought_at": t0[0] and str(t0[0])[11:19],
         "arming": [[str(x[0])[11:19], x[1], list(x[2])] for x in n.arming],
         "symbol": sym[0], "page_rows": [[str(x.get("ts"))[11:19], x.get("key") or x.get("page") or str(x)[:200]] for x in n.bot_rows() if x.get("event") == "page"],
         "no_stop": [[str(z[0])[11:19], z[1]] for z in n.without_a_stop()], "all_pages": sorted(set(r.pages)),
