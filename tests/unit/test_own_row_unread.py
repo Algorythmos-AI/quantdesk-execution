@@ -21,6 +21,7 @@ from quantdesk_core.config import Environment
 
 from doubles.adapter import verified_adapter
 from doubles.night import NightRig, disarm_codes
+from doubles.real_reads import RealReads
 from doubles.rig import OCC, Rig
 from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.budget import RateBudget
@@ -55,6 +56,7 @@ class Wire:
         self.beside: list[Any] = []
         self.after: list[Any] = []
         self.garbled = False  # no positions answer is what it should be
+        self.only = ""  # "list" or "one": the other read is good
         key = SecretStr("k" * 20)
 
         def mono() -> float:
@@ -88,6 +90,8 @@ class Wire:
             rows = [x for x in rows if x["symbol"] == one]
             if not rows:
                 return httpx.Response(404)
+        if self.only and self.only != ("one" if one else "list"):
+            return httpx.Response(200, content=json.dumps(rows[0] if one else rows))
         if self.garbled:
             return httpx.Response(200, content='"x"')
         if self.bad is not None:
@@ -292,6 +296,114 @@ def test_fw2_our_unread_row_goes_the_way_of_a_failed_read(tmp_path: Path, how: s
     assert scene(True) == scene(False)
 
 
+# ---- one of the two reads alone -------------------------------------------------------------------------------------
+@pytest.mark.parametrize("kind", ["null", "quantity-text"])
+@pytest.mark.parametrize("only", ["list", "one"])
+@pytest.mark.parametrize("how", ["nothing", "exit", "kill3", "15:50"])
+@pytest.mark.parametrize("late", [False, True])
+def test_fw2_only_one_of_the_two_reads_is_bad(tmp_path: Path, kind: str, only: str, how: str, late: bool) -> None:
+    """The stop rests until a sell goes, and nothing disarms for a row nobody could read. Only the list bad: a close
+    goes out while the last whole view is under 30 s old, as after any failed read; asked for `late` (a minute in) it
+    waits under its stop. Only the single read bad: it waits, too. Either way it goes with the first good answer."""
+    r, t, w = night(tmp_path)
+    r.fill_sells_when_sleeping(OCC)
+    before, doc = our_sells(r), exit_intent(r)
+    if how == "15:50":
+        at = dt.time(15, 48, 50) if late else dt.time(15, 49, 50)
+        r.clock.t = dt.datetime.combine(r.gw.ny_date(), at, tzinfo=ET)
+        polls(r, 4, every=POLL_S)
+    w.bad, w.only = BAD[kind], only
+
+    def go(s: float, asked: bool = True) -> None:
+        until = r.clock() + dt.timedelta(seconds=s)
+        while r.clock() < until and r.b.held_qty(OCC):
+            if asked and how == "exit":
+                r.submit(doc)
+            polls(r, POLL_S, every=POLL_S)
+            if not our_sells(r)[len(before) :]:
+                assert [x.id for x in r.b.resting_stops(OCC)] == [t.stop_broker_id]
+            assert not {"POSITION_SHORTFALL", "EXCESS_SELLS_CANCELLED"} & {*r.gw.reconcile_codes, *r.pages}
+
+    if late:
+        go(60, asked=False)
+    if how == "kill3":
+        r.kill(3, ENGINE)
+    go(24)
+    goes = only == "list" and not late and how != "nothing"
+    if goes:
+        flat_by_one_sell(r, before)
+    else:
+        assert our_sells(r) == before and r.b.held_qty(OCC) == 1
+        go(280)
+        assert our_sells(r) == before and [x.id for x in r.b.resting_stops(OCC)] == [t.stop_broker_id]
+    # an exit the engine asks for five minutes in vain latches, whatever held it back: the only disarm there is
+    assert stopped(r) == (["LATCH"] if how == "exit" and only == "one" else [])
+    w.bad = None
+    go(60)
+    if how == "nothing":
+        untouched(r, t, before)
+    else:
+        flat_by_one_sell(r, before)
+
+
+# ---- the calls it takes ---------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("late", [False, True])
+def test_fw2_a_bad_list_takes_no_call_from_an_exit(tmp_path: Path, late: bool) -> None:
+    """Every read, send and cancel through the adapter's one call budget. With the list bad to the end nothing looks
+    for a sell too many, so no poll takes a protective call for it: an exit is never held back by our own budget. The
+    reads for the closes are what they are after any failed read, and leave the calls of a close (`_closing_view`)."""
+
+    def scene(garbled: bool) -> tuple[list[str], dict[str, int], int]:
+        r = NightRig(tmp_path / str(garbled))
+        r.arm(per_trade_max_loss_usd=1000, per_day_max_loss_usd=5000, per_week_max_loss_usd=9000)
+        t = option_entry(r)
+        w = Wire(r)
+        held = w.held
+        r.b.positions = held  # type: ignore[method-assign]
+        net = RealReads(r)
+        w.only = "list"
+        asked: list[tuple[float, str]] = []
+
+        def answer(q: httpx.Request) -> httpx.Response:
+            path = unquote(q.url.path)
+            asked.append((r.clock().timestamp(), path if path.startswith("/v2/positions") else "other"))
+            return w.answer(q) if path.startswith("/v2/positions") else net._answer(q)
+
+        net.real._c._transport = httpx.MockTransport(answer)
+        take = net.budget.take
+
+        def counted(pool: Any, *a: Any, **kw: Any) -> None:
+            take(pool, *a, **kw)
+            asked.append((r.clock().timestamp(), str(pool)))
+
+        net.budget.take = counted  # type: ignore[assignment]
+        del net.real.positions
+        r.b.positions, r.b.position = net.real.positions, net.real.position  # type: ignore[method-assign]
+        r.fill_sells_when_sleeping(OCC)
+        w.bad, w.garbled, doc = None if garbled else BAD["null"], garbled, exit_intent(r)
+        if late:
+            polls(r, 60, every=POLL_S)
+        start = r.clock()
+        for n in range(600):
+            if n % 5 == 0 and r.b.held_qty(OCC):  # as the bot does, every 10 s
+                r.submit(doc)
+            polls(r, POLL_S, every=POLL_S)
+        notes = [str(x[1]) for x in t.notes]
+        most = {
+            k: max((sum(k == b and 0 <= y - a < 60 for y, b in asked) for a, _ in asked), default=0)
+            for k in (f"/v2/positions/{OCC}", "priority")
+        }
+        assert (r.clock() - start).total_seconds() >= 1200
+        return notes, most, r.b.held_qty(OCC)
+
+    notes, most, left = scene(False)
+    assert "EXIT_DEFERRED_BUDGET" not in notes
+    assert left == (1 if late else 0)
+    assert most["priority"] <= 10 and most[f"/v2/positions/{OCC}"] <= 2  # of 20 protective calls a minute
+    plain = scene(True)
+    assert (notes, left) == (plain[0], plain[2]) and most["priority"] <= plain[1]["priority"]
+
+
 # ---- what stays as it was -------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("gone", ["zero", "absent"])
 def test_fw2_a_whole_answer_without_our_lot_is_still_nothing_held(tmp_path: Path, gone: str) -> None:
@@ -300,5 +412,7 @@ def test_fw2_a_whole_answer_without_our_lot_is_still_nothing_held(tmp_path: Path
         w.bad = lambda row: row | {"qty": "0"}
     else:
         r.b.pos.pop(OCC)
+    assert len(r.b.resting_stops(OCC)) == 1
     polls(r, 10, every=POLL_S)
     assert "POSITION_SHORTFALL" in r.gw.reconcile_codes and stopped(r) != []
+    assert r.b.resting_stops(OCC) == [] and "EXCESS_SELLS_CANCELLED" in r.pages + r.gw.reconcile_codes  # else: a short

@@ -1889,7 +1889,8 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
   ones, the first view, the reads for the closes) writes no flat view; the next whole one does; a part of a share is held
 - `test_own_row_unread.py` (FW-2): our own positions row that cannot be read is a failed read, never "0 held": the stop
   rests on, no close goes out, nothing disarms, page for page as a failed read; the next whole answer goes on. A bad row
-  beside our good one holds no close back
+  beside our good one holds no close back. Only the list bad, only the single read bad, or both; and no protective call
+  is spent looking for a sell too many. The counter-test: an answer read whole that shows nothing held still ends the stop
 - `test_auto_arm_requester.py`: the requester job (`request`, `state`)
 - `test_auto_arm_api.py`, `test_auto_arm_config.py`, `test_auto_arm_word.py`: the api calls, the decisions folder
   setting, the word check's one allowed line
