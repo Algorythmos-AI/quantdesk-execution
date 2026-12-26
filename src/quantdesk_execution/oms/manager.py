@@ -1452,10 +1452,13 @@ class OMS:
                 self._unknown_since.setdefault(t.trade_id, start)
 
     def _any_lots(self) -> bool:
-        """A trade holds a lot, or its entry is told as filled and that is not booked yet."""
+        """A trade holds a lot, or its entry can still fill, or is told as filled and that is not booked yet. An entry
+        that has ended without a fill, or that the broker is found never to have had (`absent`), is none of these."""
         legs = self.s.ob.legs
         return any(
-            t.held > 0 or ((e := legs.get(t.entry_cid)) is not None and e.filled_qty > t.filled_qty)
+            t.held > 0
+            or t.state == "entering"
+            or ((e := legs.get(t.entry_cid)) is not None and e.filled_qty > t.filled_qty)
             for t in self.active()
         )
 
