@@ -147,7 +147,10 @@ A trade still open by then has only its stop at the broker. So:
   orders and the positions could all be read. Until the read shows how the stop ended, nothing is sent for its lots. Then
   what it had filled is booked first, and the rest is sized from the trade's own lots: a stop that filled closes the trade,
   also while the positions cannot be read. A trade that a poll would leave with neither a stop nor a sell gets its stop at
-  the end of that poll, before the cut-off as well.
+  the end of that poll, before the cut-off as well. What the answer to a sell of that poll said it filled is booked first
+  (DB-7), so that stop is for the lots that are left, and none goes out when none are.
+  With the store well too, that answer is booked as soon as it comes: a second rule that closes the trade in the same poll
+  finds only the lots that are left, and with none left it asks for nothing and pages nothing.
   A free call is used when there is one, one read a poll. With every window used up it is a call the trade holds, and then
   the reads come 2, 4, 8 and 16 s apart, 16 s from there on. After its stop's cancel a trade holds 7 calls or more and the
   reads leave one, for the new stop: at least 6 reads, over 46 s, where the way back from 70 to 110 s is 40 s long. A trade whose cancel

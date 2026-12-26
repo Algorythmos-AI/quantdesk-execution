@@ -50,6 +50,7 @@ LA = "unit/test_database_lost_age.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
 LO = "unit/test_database_lost_reopened.py"
+LF = "unit/test_filled_answer.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -13995,6 +13996,76 @@ BREAKS += [
         ("t.held <= 0 or gw._own_close_due(t):", "t.held <= 0:"),
     ),
     b(
+        "DB-7",
+        f"{LF}::test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out[1-True-True]",
+        "risk/database_lost.py",
+        "what the stream told of a sale waits for a view before it is booked",
+        (
+            "        oms._book_known(t)\n        if t.state not in",
+            "        if t.state not in",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_second_closer_in_the_poll_of_a_sale_finds_nothing_left_to_close[kill+end-False-True-True]",
+        "oms/manager.py",
+        "a sale whose answer had no price is booked by the next poll only",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if all(x.avg_price for c in t.exit_cids if (x := self.s.ob.legs.get(c))):  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out[2-True-True]",
+        "risk/database_lost.py",
+        "the stop after a part the stream told is for every lot",
+        (
+            "        oms._book_known(t)\n        if t.state not in",
+            "        if t.qty == 1:\n            oms._book_known(t)\n        if t.state not in",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_second_closer_in_the_poll_of_a_sale_finds_nothing_left_to_close[kill+end-True-True-True]",
+        "oms/manager.py",
+        "the next closer of the poll does not know of a sale its answer told",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if False:  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_second_closer_in_the_poll_of_a_sale_finds_nothing_left_to_close[end+expiry-True-False-True]",
+        "oms/manager.py",
+        "a sale its answer told is booked at once only with the store lost",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if self.s.outage.lost():  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_second_closer_after_a_sell_that_ended_in_part_asks_for_the_rest_alone[kill+end-True-True-True]",
+        "oms/manager.py",
+        "the next closer asks for every lot after a sell that ended in part",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if t.qty == 1:  # DB-7",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_second_closer_never_sells_the_lot_of_another_trade_as_its_own[False-True]",
+        "oms/manager.py",
+        "a sold trade takes the lot of another one on the contract for its own",
+        (
+            "            if t.exit_cids:  # DB-7",
+            "            if len(self.active()) == 1:  # DB-7",
+        ),
+    ),
+    b(
         "DB-3",
         f"{LD}::test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting[72.0]",
         "oms/sender.py",
@@ -20937,8 +21008,8 @@ BREAKS += [
             '                if kind == "protect":  # a stop of the trade',
         ),
         (
-            "        if leg is None:\n            return t.held <= 0\n        sent =",
-            "        if True:\n            return t.held <= 0\n        sent =",
+            "        if leg is None:\n            if t.exit_cids:",
+            "        if True:\n            if t.exit_cids:",
         ),
     ),
     b(

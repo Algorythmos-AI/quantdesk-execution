@@ -2501,6 +2501,20 @@ unit/test_database_lost_reopened.py, the trade once the database is back and its
 - `test_db6_a_stop_that_sold_one_of_two_without_a_price_leaves_its_trade_open_under_the_rest_of_it`
 - `test_db6_any_doubt_leaves_the_trade_as_it_is`
 
+unit/test_filled_answer.py, the broker's answer to a sell already says what it filled (DB-7):
+
+- `test_db7_no_stop_goes_out_after_a_sell_whose_answer_says_it_filled`
+- `test_db7_what_a_sell_filled_in_part_by_its_answer_leaves_is_under_a_stop_or_sold`
+- `test_db7_a_sell_that_its_answer_says_ended_with_a_part_filled_leaves_the_rest_under_a_stop`
+- `test_db7_the_store_back_with_the_sale_in_the_answer_to_the_next_sell`
+- `test_db7_a_sale_the_stream_told_while_no_view_can_be_read_is_booked_before_a_stop_goes_out`
+- `test_db7_a_second_closer_in_the_poll_of_a_sale_finds_nothing_left_to_close`
+- `test_db7_a_second_closer_after_a_sell_that_ended_in_part_asks_for_the_rest_alone`
+- `test_db7_an_engines_exit_that_ended_in_part_leaves_the_rest_under_a_stop_at_the_next_poll`
+- `test_db7_a_second_closer_leaves_another_trade_on_the_contract_its_lot_and_its_stop`
+- `test_db7_a_second_closer_never_sells_the_lot_of_another_trade_as_its_own`
+- `test_db7_an_engines_exit_posted_again_after_a_filled_answer_is_a_duplicate_and_sells_nothing`
+
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 
 - `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule`
