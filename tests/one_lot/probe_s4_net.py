@@ -153,6 +153,8 @@ class NetRig(Rig):
             self.dne_got = [*getattr(self, "dne_got", []), (str(self.clock())[11:19], sym, held)]
             self.calls.append((self.clock(), "dne", sym, "None"))
             self.tick()
+            if __import__("os").environ.get("DNEREF"):  # DNEREF=1: the broker refuses the instruction every time
+                return httpx.Response(403, json={"message": "no"})
             return httpx.Response(200 if held else 404, json={})
         if getattr(self, "pre", None) is not None and (first := self.pre(q)) is not None:
             return first
