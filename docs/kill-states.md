@@ -628,8 +628,9 @@ none closed in 560 s, and 125 s with all closed.
 *Known limit of two trades that close together:* the trade whose stop has ended sells at the start of the poll, before the
 other trade's working sell is followed. In one simulated night that trade then had neither stop nor sell for 22.8 s and not
 5.4 s, after its sell was cancelled: our own call budget refused the reads that would have shown the cancel's end. The other
-had neither for 0.2 s and not 7.1 s. Why the budget ran out sooner is not measured. With one trade there is no other trade's
-working sell to go before, so this change of order does not arise.
+had neither for 0.2 s and not 7.1 s. The budget does not run out sooner than before. But the first trade's second close no
+longer holds four calls, and what was given back of them had paid for the read of the second trade. With one trade there is
+no other trade's working sell to go before, so this change of order does not arise.
 
 *Known limit of an engine's own ask:* an exit or flatten that an engine posts once, or every 30 s, does not sell with 5 s a
 call and a cancel that lands after 8 or 12 s: its stop is back before the next ask. Kill 3 and the session's end do close
