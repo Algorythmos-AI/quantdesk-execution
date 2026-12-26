@@ -3295,6 +3295,13 @@ session's end all waited for the account.
 - `test_fv1_an_account_read_that_hangs_leaves_time_for_the_closes`
 - `test_fv1_a_broker_that_answers_nothing_costs_one_more_time_out_in_half_a_minute`
 
+In older files, the scenes that had lost the account alone now lose the positions, and next to them:
+
+- `test_fv1_after_the_return_a_stop_move_goes_on_while_only_the_account_is_unread` (unit/test_database_lost_unread_stop.py)
+- `test_fv1_after_the_return_no_trade_stays_bare_while_only_the_account_is_unread` (the same)
+- `test_joined_a_purchase_filled_while_the_account_alone_is_dead_has_its_stop_and_rings_nothing` (unit/test_joined_dead_read.py)
+- `test_fv1_with_the_account_alone_unread_the_time_is_that_of_the_last_closing_read` (unit/test_engine_state_positions_read_at.py)
+
 ## FV-2: a disarm file that cannot be read (unit/test_disarm_file_damaged.py)
 
 The journal could not take the disarm and the file that did is damaged. A restart used to bring the arming back armed.
