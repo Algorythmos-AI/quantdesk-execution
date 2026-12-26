@@ -109,6 +109,11 @@ class Trade:
     rerest_due: bool = False
     # FP-1: what a stop or a sell has sold by the broker's word (its cumulative quantity), told without a price so far
     unpriced: dict[str, int] = field(default_factory=dict)
+    # LF-1: tries of a close to which the broker called no lot free, since it last took a sell of the trade; and for each
+    # of the last exits when it read the position, the seconds from the end of its stop until a lot was free (or "not
+    # free"), and how often it looked again (docs/state-machine.md). A damaged value counts as none (`_decode`)
+    lot_tries: int = 0
+    lot_waits: list[list[Any]] = field(default_factory=list)
     notes: list[list[Any]] = field(default_factory=list)
 
     @property
@@ -193,6 +198,10 @@ def _decode(d: dict[str, Any]) -> Trade:
         if d.get(k) is not None:
             d[k] = Decimal(str(d[k]))
     d["asset_class"] = AssetClass(d["asset_class"])
+    if type(d.get("lot_tries", 0)) is not int:
+        del d["lot_tries"]
+    if not isinstance(d.get("lot_waits", []), list):
+        del d["lot_waits"]
     return Trade(**d)
 
 

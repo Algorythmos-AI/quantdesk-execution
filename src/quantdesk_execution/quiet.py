@@ -62,6 +62,7 @@ NOT_CLOSED: Final = frozenset(
         "SELL_REFUSED_REPEATEDLY",
         "LATCH_SELL_REFUSED",
         "FLATTEN_LADDER_EXHAUSTED",
+        "EXIT_LOTS_NOT_FREE",  # two closes in a row found no lot free to sell
         "FLATTEN_NOT_FLAT",  # the gateway's own close, five minutes on
         "CLOSE_NOT_KNOWN",  # so it cannot be closed at the session's end
         "CANNOT_CLOSE",  # five minutes without the lease or a view of the broker: no sale could be sent
