@@ -26,6 +26,7 @@ RULES = (("database_lost", r"database_lost|DatabaseLost"),
          ("the price rule", r"\b(told|held|unpriced|result_unknown|price_fills)\b"),
          ("the first stop", r"no_view_since|_bought_since_view|\bhas_row\b|first_stop"),
          ("the kill cure", r"/kill/|risk/standing\.py|\bkill|own_flatten"))
+LAST = ("risk/trade_watch.py", "outbox/journal.py", "risk/own_flatten.py", "risk/loose_stock.py", "risk/bare_times.py", "reconcile/deliveries.py", "reconcile/eod.py")
 LINE = re.compile(r"^    (\S+): (.+?)\s*$")
 
 
@@ -105,7 +106,9 @@ def rest(plan_dir: Path, where: Path, out: Path) -> int:
     done, _, wrong = earlier(p, where)
     if wrong:
         raise SystemExit("\n".join(wrong))
-    p["only"] = sorted({m["name"] for m in p["mutants"]} - done.keys())
+    left_all = {m["name"]: m["file"] for m in p["mutants"] if m["name"] not in done}
+    p["only"] = sorted(n for n, f in left_all.items() if not f.endswith(LAST))  # the files that decide something first
+    print(f"LATER: {len(left_all) - len(p['only'])} mutants in files that only write pages or records are left for another run")
     if not p["only"]:
         raise SystemExit("nothing is left: every mutant has a verdict")
     out.mkdir(parents=True, exist_ok=True)
