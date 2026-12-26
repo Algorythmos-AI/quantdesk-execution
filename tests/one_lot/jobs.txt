@@ -1,12 +1,48 @@
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1150 1 strict 16:06
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1150 1 strict 16:06 600
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1150 1 strict 16:06 0 clean
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1286 1 strict 16:06
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1286 1 strict 16:06 600
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1286 1 strict 16:06 0 clean
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1344 1 strict 16:06
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1344 1 strict 16:06 600
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1344 1 strict 16:06 0 clean
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1480 1 strict 16:06
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1480 1 strict 16:06 600
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 1480 1 strict 16:06 0 clean
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2000 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2600 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2025 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2625 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2050 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2650 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2075 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2675 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2100 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2700 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2125 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2725 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2150 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2750 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2175 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2775 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2200 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2800 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2225 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2825 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2250 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2850 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2275 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2875 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2300 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2900 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2325 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2925 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2350 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2950 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2375 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2975 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2400 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 3000 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2425 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 3025 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2450 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 3050 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2475 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 3075 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2500 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 3100 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2525 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 3125 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2550 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 3150 25 lax
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 2575 25 strict
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/botnights.py 3175 25 lax
