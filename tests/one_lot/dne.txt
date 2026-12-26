@@ -1,0 +1,32 @@
+ID|CL=1 NOEXIT=1 OWNROW=15240/600/list tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/1500/list tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/20000/list tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/600/both tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/1500/both tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/20000/both tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/600/single tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/1500/single tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/20000/single tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/600/fail tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/1500/fail tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 OWNROW=15240/20000/fail tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BADROW=23:00:00/1 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BADROW=14:40:00/600 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BADROW=14:40:00/1500 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BADROW=14:40:00/20000 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/600/list tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/1500/list tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/20000/list tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/600/both tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/1500/both tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/20000/both tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/600/single tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/1500/single tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/20000/single tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/600/fail tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/1500/fail tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 OWNROW=15240/20000/fail tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 BADROW=23:00:00/1 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 BADROW=14:40:00/600 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 BADROW=14:40:00/1500 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 BOTOFF=14:30 BADROW=14:40:00/20000 tests/botnights.py 0 1 strict 16:05

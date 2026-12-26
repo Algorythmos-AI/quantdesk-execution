@@ -26,7 +26,7 @@ class R(NetRig):
     first_buy = None  # told of the first purchase asked
 
     def answer(self, q):
-        if q.method == "POST":
+        if q.method == "POST" and q.content:  # do-not-exercise has no body
             b = json.loads(q.content)
             if b.get("side") == "buy":
                 self.buys_sent = [*getattr(self, "buys_sent", []), [str(self.clock())[11:19], b["symbol"], b["client_order_id"][-9:]]]
@@ -216,6 +216,9 @@ def night(seed, lax, tmp):
         prof, slow, delay, latency, fill_after = "quiet", 0.0, 6, 0.0, 0
         kill, dies, shape = None, None, os.environ.get("SHAPE", "flat")
         turn = float(os.environ.get("TURN", turn))
+    if os.environ.get("BOTOFF"):  # BOTOFF=<HH:MM>: from then on the bot asks for nothing more
+        off, stepped = n.at(os.environ["BOTOFF"]), n.bot_step
+        n.bot_step = lambda: None if r.clock() >= off else stepped()
     live = bool(int(os.environ.get("LIVE", live)))  # LIVE=0: the trade stream says nothing of our orders
     if os.environ.get("RS"):  # RS=<s after the purchase|any>:<s down>: the order service restarts then, whatever the night
         z, y = os.environ["RS"].split(":")
@@ -237,7 +240,7 @@ def night(seed, lax, tmp):
         r.on_time.append(skewed)
     if os.environ.get("BADROW") or os.environ.get("OWNROW"):
         # BADROW=<HH:MM:SS>/<s for which>: a foreign row more, that names no quantity
-        # OWNROW=<s after the purchase>/<s for which>/<list|single|both|gone|zero>: our own row names no quantity (gone: in the list it is no
+        # OWNROW=<s after the purchase>/<s for which>/<list|single|both|gone|zero|fail>: our own row names no quantity (gone: in the list it is no
         # object; zero: plainly not held: no row, a 404)
         # Changed ON THE WIRE, in the broker's JSON answer; `got` is what the service's own adapter then made of it.
         from quantdesk_execution.broker.alpaca import AlpacaBroker
@@ -253,7 +256,7 @@ def night(seed, lax, tmp):
             one = asked == "position"
             if os.environ.get("OWNROW") and t0[0] is not None and any(x["symbol"] == sym[0] for x in rows):
                 o0, o1, o2 = os.environ["OWNROW"].split("/")
-                if float(o0) <= at() < float(o0) + float(o1) and o2 != ("list" if one else "single"):
+                if float(o0) <= at() < float(o0) + float(o1) and o2 != "fail" and o2 != ("list" if one else "single"):
                     mode = o2
                     n.own_rows["single" if one else "list"].append(round(at()))
             if mode == "zero":
@@ -287,6 +290,18 @@ def night(seed, lax, tmp):
             return p
 
         kind._pos = _pos
+
+        def pre(q):  # OWNROW=<from>/<for>/fail: the list answers 503
+            if q.url.path == "/v2/positions" and t0[0] is not None and os.environ.get("OWNROW", "").endswith("/fail"):
+                o0, o1, _ = os.environ["OWNROW"].split("/")
+                if float(o0) <= at() < float(o0) + float(o1):
+                    n.own_rows["list"].append(round(at()))
+                    import httpx
+
+                    return httpx.Response(503, json={"message": "no"})
+            return None
+
+        r.pre = pre
         AlpacaBroker.positions, AlpacaBroker.position = got_list, got_one
     if os.environ.get("KS"):  # KS=<s>: a full stop so long after the restart's death
         kill = dies[0] + float(os.environ["KS"])
@@ -338,7 +353,34 @@ def night(seed, lax, tmp):
         acc_asked[0] += 1
         return int(acc[2]) if acc[2].isdigit() else "before"
 
+    hits = {}
+    flt = [x.split(":") for x in os.environ.get("FLT", "").split("+") if x]  # FLT=<kinds>:<from>:<for>:<mode>+...: these calls fail so, then
+    if os.environ.get("RELEASE"):  # RELEASE=<s>: so long after a cancel the broker still refuses a sell of the lots
+        cancel_now = r.b._cancel_now
+
+        def cancelled(x):
+            cancel_now(x)
+            r.freed_at = r.clock() + dt.timedelta(seconds=float(os.environ["RELEASE"]))
+
+        r.b._cancel_now = cancelled
+    if os.environ.get("DBW"):  # DBW=<from>/<for>: the database is gone then
+        w0, w1 = (float(x) for x in os.environ["DBW"].split("/"))
+
+        def cut(real):
+            def call(*a):
+                if t0[0] is not None and w0 <= at() < w0 + w1:
+                    hits["db"] = hits.get("db", 0) + 1
+                    raise ConnectionError("db down")
+                return real(*a)
+            return call
+
+        r.lease_store.acquire, r.lease_store.current = cut(r.lease_store.acquire), cut(r.lease_store.current)
+
     def fault(kind, key):
+        for kinds, f0, f1, mode in flt:
+            if t0[0] is not None and kind in kinds.split(",") and float(f0) <= at() < float(f0) + float(f1):
+                hits[kind] = hits.get(kind, 0) + 1
+                return int(mode) if mode.isdigit() else mode
         if acc[0]:
             return acc_fault(kind)
         if os.environ.get("LATE"):
@@ -524,7 +566,7 @@ def night(seed, lax, tmp):
         "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],
         "actor": arming_actor[0], "signals": signals,
         "seed": seed, "prof": prof, "lax": lax, "bucket": bucket, "p": p, "begin": begin, "len": length, "slow": slow, "delay": delay, "latency": latency,
-        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0] or 0), dies[1]], "skewed": os.environ.get("SKEW"), "got": getattr(n, "got", None) and {k: [len(v), max(v, default=0)] for k, v in n.got.items()}, "own_rows": {k: v and [len(v), v[0], v[-1]] for k, v in getattr(n, "own_rows", {}).items()}, "bad_rows": (lambda z: z and [len(z), z[0], z[-1]])(getattr(n, "bad_rows", None)), "shape": shape, "turn": round(turn),
+        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0] or 0), dies[1]], "skewed": os.environ.get("SKEW"), "hits": hits | {"kept": getattr(r, "kept_refused", 0)}, "dne": getattr(r, "dne_got", []), "sold_at": [str(o.submitted_at.astimezone(n.day_tz) if hasattr(n, "day_tz") else o.submitted_at)[11:19] for o in n.b.orders.values() if o.side == "sell" and o.filled], "got": getattr(n, "got", None) and {k: [len(v), max(v, default=0)] for k, v in n.got.items()}, "own_rows": {k: v and [len(v), v[0], v[-1]] for k, v in getattr(n, "own_rows", {}).items()}, "bad_rows": (lambda z: z and [len(z), z[0], z[-1]])(getattr(n, "bad_rows", None)), "shape": shape, "turn": round(turn),
         "asked": t0[0] is not None, "buys": buys, "sells": sells, "low": m["low"], "end": [held, out], "bare": round(m["bare"]), "eps": eps, "over": round(m["over"]),
         "left_end": round(m["left"]), "secs": round(at()), "trades": [[t.state, t.held, t.exit_reason] for t in r.oms.trades.values()],
         "bot": [[x.active, x.fill, x.exit_reason] for x in n.r.plans] if n.r else None, "pages": first_page, "bot_pages": len(n.pages.keys()),

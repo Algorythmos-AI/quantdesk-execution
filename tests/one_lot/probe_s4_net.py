@@ -88,9 +88,14 @@ class NetRig(Rig):
         self.tick()
 
     # -- wire
+    freed_at: Any = None  # until then the broker still keeps the lots of a cancelled stop
+
+    def _kept(self) -> bool:
+        return self.freed_at is not None and self.clock() < self.freed_at
+
     def _pos(self) -> list[dict[str, Any]]:
         return [
-            {"symbol": p.symbol, "qty": str(p.qty), "qty_available": str(p.qty_available), "side": "long",
+            {"symbol": p.symbol, "qty": str(p.qty), "qty_available": "0" if self._kept() else str(p.qty_available), "side": "long",
              "avg_entry_price": str(p.avg_entry_price), "current_price": str(p.current_price),
              "asset_class": "us_option" if p.asset_class.value == "option" else "us_equity"}
             for p in FakeBroker.positions(self.b)
@@ -103,6 +108,9 @@ class NetRig(Rig):
         req = OrderRequest(client_order_id=body["client_order_id"], symbol=body["symbol"], side=body["side"],
                            qty=int(body["qty"]), type=body["type"], tif=body["time_in_force"],
                            asset_class=AssetClass.OPTION, limit_price=d("limit_price"), stop_price=d("stop_price"))
+        if req.side == "sell" and self._kept():
+            self.kept_refused = getattr(self, "kept_refused", 0) + 1
+            return httpx.Response(403, json={"code": 40310000, "message": "account not eligible to trade uncovered option contracts"})
         if req.side == "sell":
             q = self.b.held_qty(req.symbol)
             on = sum(x.qty - x.filled for x in self.b.working(req.symbol))
@@ -140,6 +148,14 @@ class NetRig(Rig):
         import json
         path = unquote(q.url.path)
         b = self.b
+        if q.method == "POST" and path.endswith("/do-not-exercise"):
+            sym, held = path.split("/")[3], self.b.held_qty(path.split("/")[3])
+            self.dne_got = [*getattr(self, "dne_got", []), (str(self.clock())[11:19], sym, held)]
+            self.calls.append((self.clock(), "dne", sym, "None"))
+            self.tick()
+            return httpx.Response(200 if held else 404, json={})
+        if getattr(self, "pre", None) is not None and (first := self.pre(q)) is not None:
+            return first
         body: dict[str, Any] = {}
         key = ""
         if q.method == "POST":
