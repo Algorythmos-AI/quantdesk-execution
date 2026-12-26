@@ -47,6 +47,7 @@ def night(seed, lax, tmp):
     kill = g.uniform(5, 460) if g.random() < 0.35 else None
     dies = (g.uniform(1, 460), g.choice([1, 10, 40])) if g.random() < 0.35 else None
     shape, turn = g.choice(["flat", "fall", "crash", "rise", "saw"]), g.uniform(5, 500)
+    length = int(os.environ.get("LEN", length))
     if RESTART:
         dies = (RESTART, 10)
     if CLEAN:
@@ -192,7 +193,7 @@ def night(seed, lax, tmp):
     if on[0] is not None:
         eps.append([round(on[0]), round(at() - on[0]), "to the end"])
     if os.environ.get("SHOW"):
-        ev = [(c[0], "CALL", *c[1:]) for c in r.calls if t0[0] and c[0] >= t0[0] and c[1] not in ("account", "clock", "calendar", "positions", "open")]
+        ev = [(c[0], "CALL", *c[1:]) for c in r.calls if t0[0] and c[0] >= t0[0] and (os.environ["SHOW"] == "2" or c[1] not in ("account", "clock", "calendar", "positions", "open"))]
         ev += [(dt.datetime.fromisoformat(x[0]), "NOTE", *x[1:]) for t in r.oms.trades.values() for x in t.notes]
         for e in sorted(ev, key=lambda z: z[0]):
             print(round((e[0] - t0[0]).total_seconds(), 1), *e[1:])
