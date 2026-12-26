@@ -39,8 +39,9 @@ from tests.night import faulted  # noqa: E402
 
 
 def night(seed, lax, tmp):
-    g = h("bot", seed)
-    prof, bucket, p = PROFILES[seed % len(PROFILES)], g.choice([4, 10, 30, 90]), g.choice([0.15, 0.3, 0.6])
+    same = int(os.environ.get("SAME", seed))  # SAME=<seed>: that night's own settings, only the faults drawn anew by `seed`
+    g = h("bot", same)
+    prof, bucket, p = PROFILES[same % len(PROFILES)], g.choice([4, 10, 30, 90]), g.choice([0.15, 0.3, 0.6])
     begin, length = g.choice([0, 0, 3, 20, 60]), g.choice([60, 200, 400])
     slow, delay, latency = g.choice([0.0, 0.0, 0.5, 5.0]), g.choice([6, 30, 60, 100, 200]), g.choice([0.0, 0.0, 1.0, 8.0])
     live, fill_after = g.random() < 0.5, g.choice([0, 0, 2, 10])
