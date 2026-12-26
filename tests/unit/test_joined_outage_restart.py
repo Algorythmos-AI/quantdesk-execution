@@ -42,6 +42,7 @@ def test_joined_a_trade_left_bare_by_a_restart_in_an_outage_is_told_after_60_s(
     s.r.oms.save(t)
     s.r.pages.clear()
     s.r.restart()
+    s.r.b.account_verified = "account" not in dead  # as the adapter of a new process that could not read it yet
     start, s.store.down, s.fail = s.age, away, (dead, s.age, 400.0)
     while s.age < start + 100 and "NO_KNOWN_STOP" not in s.r.pages:
         s.poll()

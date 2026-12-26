@@ -169,6 +169,7 @@ SILENT: Final = {
     "CASH_FLOWS_UNREADABLE": "record",
     "DELIVERIES_NO_CALENDAR": "record",
     "DELIVERIES_UNREADABLE": "record",
+    "DISARM_FILE_UNREADABLE": "record",
     "DISARM_FILE_UNWRITABLE": "record",
     "DISARM_REPORT_FAILED": "record",
     "DISARM_REPORT_REFUSED": "record",

@@ -154,6 +154,23 @@ def test_hole_b_the_suspension_survives_a_restart(tmp_path: Path, name: str) -> 
     assert SUSPENDED_CODE in r.gw.arm_refused and proto.arms(r) == 1
 
 
+@pytest.mark.parametrize("damage", ["", "{", "null", None], ids=["empty", "torn", "null", "gone"])
+@pytest.mark.parametrize("name", STOPS)
+def test_fv2_after_a_disarm_a_damaged_disarm_file_and_a_restart_the_next_automatic_arming_is_refused(
+    tmp_path: Path, name: str, damage: str | None
+) -> None:
+    """The disarm does not live in `disarms.json` alone: the suspended marker keeps the next night off."""
+    r = stopped(tmp_path, name)
+    if damage is None:
+        (r.data / "disarms.json").unlink()
+    else:
+        (r.data / "disarms.json").write_text(damage, encoding="utf-8")
+    next_night(r, restart=True)
+    take(r)
+    assert not r.gw.armed()
+    assert SUSPENDED_CODE in r.gw.arm_refused and proto.arms(r) == 1
+
+
 def test_hole_b_nothing_but_the_owner_clears_it_not_a_new_day_a_restart_or_a_kill_clear(tmp_path: Path) -> None:
     """One class of suspension, `until the owner clears it`: a week of new days, restarts and `clear` change nothing."""
     r = stopped(tmp_path, "fault")

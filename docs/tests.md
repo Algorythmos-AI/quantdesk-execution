@@ -3253,3 +3253,66 @@ unit/test_entry_price_shown.py. The tests of LO-19 (unit/test_fill_without_price
 - `test_fp2_the_sessions_end_closes_a_trade_whose_entry_price_nobody_tells`
 - `test_fp2_the_expiry_closes_a_trade_whose_entry_price_nobody_tells`
 - `test_fp2_kill_3_closes_a_trade_whose_entry_price_nobody_tells`
+
+## KO-1: an entry's outcome that is learned later (unit/test_entry_outcome_known.py)
+
+The broker's answer to an entry is lost and the engine is told `unknown`. The engine's read of the entry said so until the
+next restart, also when the service held the lot or had sold it: an engine then made no exit of its own.
+
+- `test_ko1_a_known_outcome_is_told_as_after_a_restart`
+- `test_ko1_not_known_stays_unknown`
+- `test_ko1_one_that_works_stays_unknown_until_it_ends`
+- `test_ko1_one_that_ended_with_nothing_bought_stays_unknown`
+- `test_ko1_the_trades_state_alone_does_not_make_it_known`
+- `test_ko1_with_nothing_bought_it_is_not_known`
+- `test_ko1_it_stays_told_while_its_sell_is_out`
+- `test_ko1_a_late_fill_after_absent_is_told`
+- `test_ko1_it_is_a_read_and_nothing_else`
+- `test_ko1_an_answer_that_was_given_is_told_as_it_was`
+- `test_ko1_with_a_part_bought_and_the_rest_still_working_it_stays_unknown`
+- `test_ko1_a_refusal_kept_from_a_re_post_is_told_as_it_was`
+
+## FV-1: only the account cannot be read (unit/test_account_unreadable.py)
+
+The orders and the positions answer. After 30 s the service used to follow nothing: a full stop, an exit, a lost stop and the
+session's end all waited for the account.
+
+- `test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read`
+- `test_fv1_an_exit_goes_out`
+- `test_fv1_a_stop_that_is_gone_rests_again`
+- `test_fv1_a_purchase_that_fills_has_its_stop`
+- `test_fv1_a_stop_that_filled_is_booked_and_nothing_is_sold_again`
+- `test_fv1_the_service_s_own_close_at_the_end_of_the_day`
+- `test_fv1_it_is_no_view_for_anything_else`
+- `test_fv1_a_purchase_is_refused_under_the_arming_that_stands`
+- `test_fv1_when_the_account_answers_again_everything_runs_on_the_whole_view`
+- `test_fv1_with_no_trade_open_nothing_more_is_read`
+- `test_fv1_an_account_not_yet_found_to_be_ours_gives_no_positions`
+- `test_fv1_with_the_orders_or_the_positions_gone_too_nothing_is_kept`
+- `test_fv1_on_a_full_call_budget_the_closing_reads_are_the_ones_made`
+- `test_fv1_a_night_without_the_fault_reads_what_it_read`
+- `test_fv1_through_the_real_adapter_and_its_call_budget`
+- `test_fv1_an_account_read_that_hangs_leaves_time_for_the_closes`
+- `test_fv1_a_broker_that_answers_nothing_costs_one_more_time_out_in_half_a_minute`
+
+In older files, the scenes that had lost the account alone now lose the positions, and next to them:
+
+- `test_fv1_after_the_return_a_stop_move_goes_on_while_only_the_account_is_unread` (unit/test_database_lost_unread_stop.py)
+- `test_fv1_after_the_return_no_trade_stays_bare_while_only_the_account_is_unread` (the same)
+- `test_joined_a_purchase_filled_while_the_account_alone_is_dead_has_its_stop_and_rings_nothing` (unit/test_joined_dead_read.py)
+- `test_fv1_with_the_account_alone_unread_the_time_is_that_of_the_last_closing_read` (unit/test_engine_state_positions_read_at.py)
+
+## FV-2: a disarm file that cannot be read (unit/test_disarm_file_damaged.py)
+
+The journal could not take the disarm and the file that did is damaged. A restart used to bring the arming back armed.
+
+- `test_fv2_a_damaged_file_never_brings_the_arming_back_armed`
+- `test_fv2_a_file_that_may_not_be_read`
+- `test_fv2_a_file_that_reads_brings_back_its_own_disarm`
+- `test_fv2_no_file_or_another_arming_s_file_is_the_usual_state`
+- `test_fv2_a_disarm_the_journal_has_too_is_kept_beside_it`
+- `test_fv2_the_armed_marker_goes_while_the_restore_still_waits`
+- `test_fv2_his_next_arming_is_taken`
+- `test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start`
+- `test_fv2_after_a_disarm_a_damaged_disarm_file_and_a_restart_the_next_automatic_arming_is_refused` (unit/test_auto_arm_holes.py)
+- `test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm`

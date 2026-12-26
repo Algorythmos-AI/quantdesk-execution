@@ -1270,7 +1270,7 @@ BREAKS += [
         "gateway.py",
         "an arming that was disarmed keeps the marker while the source cannot be read",
         (
-            "        if self._journal_disarms or self._saved_disarms(raw):\n            return False\n",
+            "        if self._journal_disarms or self._saved_disarms(raw) or self._disarms_damaged():\n            return False\n",
             "",
         ),
     ),
@@ -12309,8 +12309,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view is counted",
         (
-            "                self._closing_view()\n            return None",
-            "                self._closing_view()\n            self._finding_views += 1\n            return None",
+            "                self._closing_view(quick=False)\n            return None",
+            "                self._closing_view(quick=False)\n            self._finding_views += 1\n            return None",
         ),
     ),
     b(
@@ -12319,8 +12319,8 @@ BREAKS += [
         "gateway.py",
         "a poll with no view starts the count again",
         (
-            "                self._closing_view()\n            return None",
-            "                self._closing_view()\n            self._finding_views = 0\n            return None",
+            "                self._closing_view(quick=False)\n            return None",
+            "                self._closing_view(quick=False)\n            self._finding_views = 0\n            return None",
         ),
     ),
     b(
@@ -16222,7 +16222,7 @@ BREAKS += [
     ),
     b(
         "BVA",
-        f"{BVA}::test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]",
+        f"{BVA}::test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[open_orders]",
         "gateway.py",
         "a read that failed is taken for a read",
         (
@@ -27814,6 +27814,376 @@ BREAKS += [
         "oms/trades.py",
         "a file without the count does not load",
         ('if type(d.get("lot_tries", 0)) is not int:', 'if type(d["lot_tries"]) is not int:'),
+    ),
+]
+
+KO = "unit/test_entry_outcome_known.py"
+BREAKS += [
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_held]",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_held_no_price]",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_sold]",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_part_held]",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_sold]",
+        "gateway.py",
+        "a trade that has closed is not known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting") and t.filled_qty > 0',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_one_that_ended_with_nothing_bought_stays_unknown",
+        "gateway.py",
+        "an entry that bought nothing is known by its end",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed", "aborted")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_not_known_stays_unknown",
+        "gateway.py",
+        "an entry nobody has found (`absent`) is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed", "absent")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_one_that_works_stays_unknown_until_it_ends",
+        "gateway.py",
+        "an entry that still works is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed", "entering")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_the_trades_state_alone_does_not_make_it_known[open]",
+        "gateway.py",
+        "an order without an outcome is known by its trade's state",
+        ("if leg is None or leg.unresolved:", "if leg is None:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_the_trades_state_alone_does_not_make_it_known[exiting]",
+        "gateway.py",
+        "an order without an outcome is known by its trade's state",
+        ("if leg is None or leg.unresolved:", "if leg is None:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_the_trades_state_alone_does_not_make_it_known[closed]",
+        "gateway.py",
+        "an order without an outcome is known by its trade's state",
+        ("if leg is None or leg.unresolved:", "if leg is None:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_with_nothing_bought_it_is_not_known[open]",
+        "gateway.py",
+        "a trade that bought nothing is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_with_nothing_bought_it_is_not_known[exiting]",
+        "gateway.py",
+        "a trade that bought nothing is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_with_nothing_bought_it_is_not_known[closed]",
+        "gateway.py",
+        "a trade that bought nothing is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_it_stays_told_while_its_sell_is_out",
+        "gateway.py",
+        "a trade being sold is not known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "closed") and t.filled_qty > 0',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_late_fill_after_absent_is_told",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_it_is_a_read_and_nothing_else",
+        "gateway.py",
+        "the read changes the kept answer",
+        ("res = None  # unknown at first", 'res = self.results[intent_id] = Result("received")  # unknown at first'),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_an_answer_that_was_given_is_told_as_it_was[accepted]",
+        "gateway.py",
+        "any answer is replaced once the outcome is known",
+        ('res.status == "unknown" and self._entry_known(t)', "self._entry_known(t)"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_refusal_kept_from_a_re_post_is_told_as_it_was",
+        "gateway.py",
+        "any answer is replaced once the outcome is known",
+        ('res.status == "unknown" and self._entry_known(t)', "self._entry_known(t)"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_with_a_part_bought_and_the_rest_still_working_it_stays_unknown",
+        "gateway.py",
+        "a part bought counts as known while the rest still works",
+        ('return t.state in ("open", "exiting", "closed") and t.filled_qty > 0', "return t.filled_qty > 0"),
+    ),
+]
+
+AG = "unit/test_account_unreadable.py"
+BREAKS += [
+    b(
+        "FV-1",
+        "unit/test_database_lost_unread_stop.py::test_fv1_after_the_return_no_trade_stays_bare_while_only_the_account_is_unread",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        "unit/test_joined_dead_read.py::test_joined_a_purchase_filled_while_the_account_alone_is_dead_has_its_stop_and_rings_nothing[stream_up-40]",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        "unit/test_engine_state_positions_read_at.py::test_fv1_with_the_account_alone_unread_the_time_is_that_of_the_last_closing_read",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[503]",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[403]",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_an_exit_goes_out",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_stop_that_is_gone_rests_again",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_purchase_that_fills_has_its_stop",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_stop_that_filled_is_booked_and_nothing_is_sold_again",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_the_service_s_own_close_at_the_end_of_the_day",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_an_account_read_that_hangs_leaves_time_for_the_closes",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_through_the_real_adapter_and_its_call_budget[503]",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_an_account_not_yet_found_to_be_ours_gives_no_positions",
+        "gateway.py",
+        "what an unchecked account holds is taken for ours",
+        ("elif self.b.account_verified:  # FV-1", "elif True:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_a_broker_that_answers_nothing_costs_one_more_time_out_in_half_a_minute",
+        "gateway.py",
+        "a broker that answers nothing is asked a second time every few seconds",
+        ("soon = quick and self", "soon = self"),
+    ),
+    b(
+        "FV-1",
+        f"{AG}::test_fv1_with_no_trade_open_nothing_more_is_read",
+        "gateway.py",
+        "the orders are read with no trade open",
+        (
+            "if asked or self._may_close() or not self.oms.active():\n            return",
+            "if asked or self._may_close():\n            return",
+        ),
+    ),
+]
+
+DD = "unit/test_disarm_file_damaged.py"
+BREAKS += [
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start",
+        "gateway.py",
+        "a damaged file under a new arming is not told",
+        ('            self._page_once("DISARM_FILE_UNREADABLE")\n', "            pass\n"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[torn]",
+        "gateway.py",
+        "a damaged file brings the arming back armed",
+        ("if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take", "if False:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_file_that_may_not_be_read",
+        "gateway.py",
+        "a damaged file brings the arming back armed",
+        ("if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take", "if False:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_disarm_the_journal_has_too_is_kept_beside_it",
+        "gateway.py",
+        "a damaged file brings the arming back armed",
+        ("if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take", "if False:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_the_armed_marker_goes_while_the_restore_still_waits",
+        "gateway.py",
+        "a restore that will come back disarmed still counts as one that waits",
+        (" or self._disarms_damaged():\n            return False", ":\n            return False"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_no_file_or_another_arming_s_file_is_the_usual_state[None]",
+        "gateway.py",
+        "no file counts as a damaged one",
+        (
+            "except FileNotFoundError:\n            return False\n        except (OSError, ValueError, KeyError, TypeError, RecursionError):\n            return True",
+            "except (OSError, ValueError, KeyError, TypeError, RecursionError):\n            return True",
+        ),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_file_that_may_not_be_read",
+        "gateway.py",
+        "a file that may not be read counts as none",
+        (
+            "except (OSError, ValueError, KeyError, TypeError, RecursionError):\n            return True",
+            "except (ValueError, KeyError, TypeError, RecursionError):\n            return True\n        except OSError:\n            return False",
+        ),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[codes a list]",
+        "gateway.py",
+        "a file whose disarms are no table reads as whole",
+        ('isinstance(d["codes"], dict)', '"codes" in d'),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_damaged_file_never_brings_the_arming_back_armed[arming a number]",
+        "gateway.py",
+        "a file whose arming is no text reads as whole",
+        ('isinstance(d["arm"], str | None)', '"arm" in d'),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start",
+        "gateway.py",
+        "a damaged file stays under a new arming",
+        ("if over or damaged:", "if over:"),
+    ),
+    b(
+        "FV-2",
+        f"{DD}::test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm",
+        "gateway.py",
+        "a damaged file stays when the journal had the same disarm",
+        (
+            "                self._persist_disarms()  # also when the journal had that disarm already: whole from here on\n",
+            "",
+        ),
     ),
 ]
 

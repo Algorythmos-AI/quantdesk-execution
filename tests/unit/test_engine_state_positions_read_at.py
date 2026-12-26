@@ -80,11 +80,11 @@ def test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own(
     assert len(st["positions"]) == (1 if engine == OPTIONS else 0)
 
 
-@pytest.mark.parametrize("read", ["account", "open_orders", "positions"])
+@pytest.mark.parametrize("read", ["open_orders", "positions"])
 def test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read(
     tmp_path: Path, read: str
 ) -> None:
-    """Whichever of the view's three reads fails, the old positions are kept, and so is the time they were read. The
+    """Whichever of the two lists fails, the old positions are kept, and so is the time they were read. The
     positions stay listed and `as_of` goes on; the difference is the age. The first good read ends it."""
     r = _held(tmp_path)
     read_at = _good_poll(r)
@@ -100,6 +100,23 @@ def test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_goo
     assert _good_poll(r) == _state(r)[KEY] != read_at
 
 
+def test_fv1_with_the_account_alone_unread_the_time_is_that_of_the_last_closing_read(tmp_path: Path) -> None:
+    r = _held(tmp_path)
+    r.b.account = _unreadable  # type: ignore[method-assign]
+    times = [_state(r)[KEY]]
+    for _ in range(4):
+        _later(r, 20)
+        r.gw.poll()
+        st = _state(r)
+        assert [p["occ"] for p in st["positions"]] == [OCC]
+        if r.gw._closing_at == r.gw.monotonic():  # read at this poll
+            assert st[KEY] == to_utc_iso(r.clock())
+        else:  # none was made: the time stays with the positions it dates
+            assert st[KEY] == times[-1]
+        times.append(st[KEY])
+    assert len(set(times)) == 3  # both were met: two closing reads in 80 s
+
+
 def test_bva_it_is_null_until_the_first_good_read(tmp_path: Path) -> None:
     r = Rig(tmp_path)
     assert _state(r)[KEY] is None  # no poll yet
@@ -113,6 +130,7 @@ def test_bva_after_a_restart_with_no_broker_the_position_is_listed_and_the_time_
     """The trade comes back from the disk, so the answer lists it. This process has not seen it at the broker."""
     r = _held(tmp_path)
     r.restart()
+    r.b.account_verified = False  # as the adapter of a new process
     r.b.fail_reads = 1
     _later(r, 5)
     r.gw.poll()

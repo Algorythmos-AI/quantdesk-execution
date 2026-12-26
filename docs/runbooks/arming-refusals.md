@@ -234,8 +234,10 @@ so it is taken, and a clock that is still off disarms it at the next clock read,
 before it has written that down, and the clock is right again at the restart, the next process knows of no fault and takes
 the arming you made by hand. It looks at the clock itself, in its first poll.
 
-A disarm file (`disarms.json`) that cannot be read, or that holds something else than it should, counts as no file: what
-the journal holds still counts, and no poll stops at it.
+A disarm file (`disarms.json`) that cannot be read, or that holds something else than it should, may have held a disarm: a
+restart brings your arming back disarmed (`DISARMED_JOURNAL_FAILURE`), and you arm again. A new arming is taken over such a
+file, paged as `DISARM_FILE_UNREADABLE`, and the file is written anew. An automatic arming stays refused after a disarm all
+the same: `auto-arm-suspended` keeps it off (`AUTO_SUSPENDED`), not this file. No poll stops at it.
 
 **Another limit, known and left: arm once more.** A report that was already on its way when you armed again, or whose poll
 had read the api a moment before, can reach the api after your new arming, and the api ends whatever it holds. The
@@ -296,7 +298,8 @@ is a report: the file is the control, and a report that fails changes nothing an
 
 `flat-view.json` in the data folder is what the host's nightly decision reads for "flat, and no working order":
 `positions` and `working_orders` as the broker showed them, `as_of` the time the positions came back, `ts` the time of
-writing. It is written after a poll that got a new whole view of the broker, and at no other time. A file whose `as_of`
+writing. It is written after a poll that got a new whole view of the broker, or, with a trade open, the orders and the positions
+read for the closes while no whole view can be had (docs/reconcile.md), and at no other time. A file whose `as_of`
 is old means the broker has not been read since (`BROKER_VIEW_STALE`, `BROKER_UNREACHABLE`), the account is not verified,
 or the disk does not take it (log line `flat_view_unwritten`): never edit it. `working_orders` also counts an order this
 service sent whose fate is not known yet.

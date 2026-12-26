@@ -1852,7 +1852,7 @@ This table comes from one run of all of them on the source of commit `0bf113d`, 
 | DB-3 | `test_db3_with_every_window_used_up_from_one_call_on_the_trade_ends_flat_or_under_its_stop[cancel-fills-store away]` | no call left from the stop's cancel on: its confirmation is not held (`oms/manager.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[options_clone]` | the positions are stamped with the time of the answer (`gateway.py`) | yes | yes |
 | BVA | `test_bva_the_answer_carries_the_time_of_the_last_positions_read_not_its_own[gap_hunter]` | an engine that holds nothing is not told when the positions were read (`gateway.py`) | yes | yes |
-| BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[account]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |
+| BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[open_orders]` | a read that failed is taken for a read (`gateway.py`) | yes | yes |
 | BVA | `test_bva_while_the_broker_cannot_be_read_the_time_stays_that_of_the_last_good_read[positions]` | the time is taken before the positions read, also when that read then fails (`gateway.py`) | yes | yes |
 | BVA | `test_bva_it_is_null_until_the_first_good_read` | with no good read yet the time of the answer stands in (`gateway.py`) | yes | yes |
 | BVA | `test_bva_after_a_restart_with_no_broker_the_position_is_listed_and_the_time_is_null` | after a restart a position from the disk is given as just read (`gateway.py`) | yes | yes |
@@ -3259,3 +3259,49 @@ This table comes from one run of all of them on the source of commit `0bf113d`, 
 | LF-1 | `test_lf1_a_flattens_looks_leave_it_every_call_it_holds` | the looks use the calls held for the sell and the stop (`oms/manager.py`) | yes | yes |
 | LF-1 | `test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again` | a field the version before needs is gone from the file (`oms/trades.py`) | yes | yes |
 | LF-1 | `test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again` | a file without the count does not load (`oms/trades.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_held]` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_held_no_price]` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_sold]` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_part_held]` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_sold]` | a trade that has closed is not known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_one_that_ended_with_nothing_bought_stays_unknown` | an entry that bought nothing is known by its end (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_not_known_stays_unknown` | an entry nobody has found (`absent`) is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_one_that_works_stays_unknown_until_it_ends` | an entry that still works is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_the_trades_state_alone_does_not_make_it_known[open]` | an order without an outcome is known by its trade's state (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_the_trades_state_alone_does_not_make_it_known[exiting]` | an order without an outcome is known by its trade's state (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_the_trades_state_alone_does_not_make_it_known[closed]` | an order without an outcome is known by its trade's state (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_with_nothing_bought_it_is_not_known[open]` | a trade that bought nothing is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_with_nothing_bought_it_is_not_known[exiting]` | a trade that bought nothing is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_with_nothing_bought_it_is_not_known[closed]` | a trade that bought nothing is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_it_stays_told_while_its_sell_is_out` | a trade being sold is not known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_late_fill_after_absent_is_told` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_it_is_a_read_and_nothing_else` | the read changes the kept answer (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_an_answer_that_was_given_is_told_as_it_was[accepted]` | any answer is replaced once the outcome is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_refusal_kept_from_a_re_post_is_told_as_it_was` | any answer is replaced once the outcome is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_with_a_part_bought_and_the_rest_still_working_it_stays_unknown` | a part bought counts as known while the rest still works (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_after_the_return_no_trade_stays_bare_while_only_the_account_is_unread` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_joined_a_purchase_filled_while_the_account_alone_is_dead_has_its_stop_and_rings_nothing[stream_up-40]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_with_the_account_alone_unread_the_time_is_that_of_the_last_closing_read` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[503]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[403]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_an_exit_goes_out` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_stop_that_is_gone_rests_again` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_purchase_that_fills_has_its_stop` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_stop_that_filled_is_booked_and_nothing_is_sold_again` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_the_service_s_own_close_at_the_end_of_the_day` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_an_account_read_that_hangs_leaves_time_for_the_closes` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_through_the_real_adapter_and_its_call_budget[503]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_an_account_not_yet_found_to_be_ours_gives_no_positions` | what an unchecked account holds is taken for ours (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_a_broker_that_answers_nothing_costs_one_more_time_out_in_half_a_minute` | a broker that answers nothing is asked a second time every few seconds (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_with_no_trade_open_nothing_more_is_read` | the orders are read with no trade open (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start` | a damaged file under a new arming is not told (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_damaged_file_never_brings_the_arming_back_armed[torn]` | a damaged file brings the arming back armed (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_file_that_may_not_be_read` | a damaged file brings the arming back armed (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_disarm_the_journal_has_too_is_kept_beside_it` | a damaged file brings the arming back armed (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_the_armed_marker_goes_while_the_restore_still_waits` | a restore that will come back disarmed still counts as one that waits (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_no_file_or_another_arming_s_file_is_the_usual_state[None]` | no file counts as a damaged one (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_file_that_may_not_be_read` | a file that may not be read counts as none (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_damaged_file_never_brings_the_arming_back_armed[codes a list]` | a file whose disarms are no table reads as whole (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_damaged_file_never_brings_the_arming_back_armed[arming a number]` | a file whose arming is no text reads as whole (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start` | a damaged file stays under a new arming (`gateway.py`) | yes | yes |
+| FV-2 | `test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm` | a damaged file stays when the journal had the same disarm (`gateway.py`) | yes | yes |

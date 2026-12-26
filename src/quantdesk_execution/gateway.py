@@ -904,6 +904,17 @@ class Gateway:
         except (OSError, ValueError, TypeError, AttributeError, RecursionError):
             return over
 
+    def _disarms_damaged(self) -> bool:
+        """FV-2: `disarms.json` is there and cannot be read as one, so what it held is not known. No file is the usual
+        state: nothing was ever disarmed."""
+        try:
+            d = json.loads((self.data_dir / "disarms.json").read_text(encoding="utf-8"))
+            return not (isinstance(d["arm"], str | None) and isinstance(d["codes"], dict))
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            return True
+
     def _saved_over(self) -> tuple[str | None, dict[str, str]]:
         """What the last process kept with an arming it may not have taken (`_hold_over`)."""
         try:
@@ -1007,7 +1018,7 @@ class Gateway:
         raw = self._journal_arm
         if self.arming is not None or raw is None or self._journal_arm_gone or auto_arm.raw_is_auto(raw):
             return False  # (an automatic arming is never restored, so its restore is never "late")
-        if self._journal_disarms or self._saved_disarms(raw):
+        if self._journal_disarms or self._saved_disarms(raw) or self._disarms_damaged():
             return False
         try:
             if ArmingRecord.from_dict(json.loads(raw)).expires_at <= self.now():
@@ -1192,6 +1203,9 @@ class Gateway:
             self._size_floor(rec)
             self.disarmed = {**self._journal_disarms, **self._saved_disarms(raw)}
             self.latch_fault = str(DisarmReason.LATCH) in self.disarmed and self._saved_latch_fault(raw)
+            if self._disarms_damaged():  # FV-2: it may have held a disarm that the journal could not take
+                self.disarm(DisarmReason.JOURNAL_FAILURE)
+                self._persist_disarms()  # also when the journal had that disarm already: whole from here on
             self._marker(self.armed())
             return
         codes = judged if judged is not None else self.pre_arm_codes(rec, account)
@@ -1220,6 +1234,10 @@ class Gateway:
         if over:  # after its own row in the journal, where a restart looks for them
             for code in sorted(over):
                 self._disarm_row(code)
+        damaged = self._disarms_damaged()  # of an earlier arming: told, and not to disarm this one at a later start
+        if damaged:
+            self._page_once("DISARM_FILE_UNREADABLE")
+        if over or damaged:
             self._persist_disarms()
         self._marker(self.armed())
         self.auto.settle([])
@@ -1491,6 +1509,8 @@ class Gateway:
         except BrokerError as e:  # unreachable, or refused (a 401/403 key): no view, the poll goes on (QD-DEC-0005)
             if e.args[:1] == ("RATE_BUDGET",):
                 self._closing_view()
+            elif self.b.account_verified:  # FV-1: the stop, an exit and a kill wait for no read they do not need
+                self._closing_view(quick=False)
             return None
         positions_at = self.now()  # T3x: the positions read has just come back; the clock read below may take long
         clock = None
@@ -1522,12 +1542,14 @@ class Gateway:
         self.last_account = account
         return account
 
-    def _closing_view(self) -> None:
-        """LO-4: no routine call is left for a view, and the last one is too old to act on. With a trade open its
+    def _closing_view(self, quick: bool = True) -> None:
+        """LO-4: no routine call is left for a view, or one of its reads failed (FV-1), and the last one is too old to
+        act on. With a trade open its
         stop, an exit or a kill must not wait for the minute to pass: the open orders and the positions, and nothing
         else, are read as priority calls. At most once in SNAPSHOT_MAX_AGE_S, so four of the protective calls a minute.
         One that failed is tried again after CLOSING_RETRY_S while the budget has room for a close, this try and the
         next, or, with more trades open, a close of each and this try (LO-20); one that was not sent is no try (LO-13).
+        Not so `quick` after a read that failed: a broker that answers nothing would cost most polls a second time-out.
         It is no view: the account is not read, no entry is taken on it, reconcile and the latches do not run on it,
         and `view_fresh`, the fitness and BROKER_VIEW_STALE say what they say without it."""
         calls = getattr(self.b, "budget", None)
@@ -1535,7 +1557,7 @@ class Gateway:
             budget.CLOSE_CALLS + 2 * budget.CLOSING_CALLS,
             budget.CLOSE_CALLS * len(self.oms.active()) + budget.CLOSING_CALLS,
         )
-        soon = self._closing_failed and calls is not None and calls.room(need)
+        soon = quick and self._closing_failed and calls is not None and calls.room(need)
         asked = self._within(self._closing_asked, CLOSING_RETRY_S if soon else SNAPSHOT_MAX_AGE_S)
         if asked or self._may_close() or not self.oms.active():
             return
@@ -3018,6 +3040,15 @@ class Gateway:
                 return float(x.stop_deferred)
         return None
 
+    def _entry_known(self, t: Trade) -> bool:
+        """Whether an entry is known to have bought: its order has an outcome and its lot was taken over. Not while it
+        works (this service withdraws it at its time to live itself), not `absent`, which a late fill reopens, and not
+        `aborted`: nothing was bought, so there is no lot to take over."""
+        leg = self.oms.s.ob.legs.get(t.entry_cid)
+        if leg is None or leg.unresolved:
+            return False
+        return t.state in ("open", "exiting", "closed") and t.filled_qty > 0
+
     # ---- what an engine may read about itself --------------------------------------------------------------------
     def intent_view(self, intent_id: str, engine: str) -> dict[str, Any] | None:
         """Every intent's own record (review A): the legs IT asked for and their fills. An entry also lists its
@@ -3064,6 +3095,8 @@ class Gateway:
                     }
                 )
             res = self.results.get(intent_id)
+            if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):
+                res = None  # unknown at first, bought as is known since: told as after a restart, which keeps no answer (KO-1)
             if doc["kind"] == "protect":
                 res = self._move_end(intent_id) or res
             sold = sum(x["filled_qty"] for x in legs if x["kind"] in ("exit", "flatten", "protect"))
