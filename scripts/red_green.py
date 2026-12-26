@@ -27817,6 +27817,160 @@ BREAKS += [
     ),
 ]
 
+KO = "unit/test_entry_outcome_known.py"
+BREAKS += [
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_held]",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_held_no_price]",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_sold]",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_part_held]",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_known_outcome_is_told_as_after_a_restart[_sold]",
+        "gateway.py",
+        "a trade that has closed is not known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting") and t.filled_qty > 0',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_one_that_ended_with_nothing_bought_stays_unknown",
+        "gateway.py",
+        "an entry that bought nothing is known by its end",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed", "aborted")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_not_known_stays_unknown",
+        "gateway.py",
+        "an entry nobody has found (`absent`) is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed", "absent")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_one_that_works_stays_unknown_until_it_ends",
+        "gateway.py",
+        "an entry that still works is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed", "entering")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_the_trades_state_alone_does_not_make_it_known[open]",
+        "gateway.py",
+        "an order without an outcome is known by its trade's state",
+        ("if leg is None or leg.unresolved:", "if leg is None:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_the_trades_state_alone_does_not_make_it_known[exiting]",
+        "gateway.py",
+        "an order without an outcome is known by its trade's state",
+        ("if leg is None or leg.unresolved:", "if leg is None:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_the_trades_state_alone_does_not_make_it_known[closed]",
+        "gateway.py",
+        "an order without an outcome is known by its trade's state",
+        ("if leg is None or leg.unresolved:", "if leg is None:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_with_nothing_bought_it_is_not_known[open]",
+        "gateway.py",
+        "a trade that bought nothing is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_with_nothing_bought_it_is_not_known[exiting]",
+        "gateway.py",
+        "a trade that bought nothing is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_with_nothing_bought_it_is_not_known[closed]",
+        "gateway.py",
+        "a trade that bought nothing is known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "exiting", "closed")',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_it_stays_told_while_its_sell_is_out",
+        "gateway.py",
+        "a trade being sold is not known",
+        (
+            'return t.state in ("open", "exiting", "closed") and t.filled_qty > 0',
+            'return t.state in ("open", "closed") and t.filled_qty > 0',
+        ),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_late_fill_after_absent_is_told",
+        "gateway.py",
+        "the first answer is told for ever",
+        ('if t is not None and res is not None and res.status == "unknown" and self._entry_known(t):', "if False:"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_it_is_a_read_and_nothing_else",
+        "gateway.py",
+        "the read changes the kept answer",
+        ("res = None  # unknown at first", 'res = self.results[intent_id] = Result("received")  # unknown at first'),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_an_answer_that_was_given_is_told_as_it_was[accepted]",
+        "gateway.py",
+        "any answer is replaced once the outcome is known",
+        ('res.status == "unknown" and self._entry_known(t)', "self._entry_known(t)"),
+    ),
+]
+
 
 def main(argv: list[str]) -> int:
     out_path = None

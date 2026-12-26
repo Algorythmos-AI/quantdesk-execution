@@ -3259,3 +3259,21 @@ This table comes from one run of all of them on the source of commit `0bf113d`, 
 | LF-1 | `test_lf1_a_flattens_looks_leave_it_every_call_it_holds` | the looks use the calls held for the sell and the stop (`oms/manager.py`) | yes | yes |
 | LF-1 | `test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again` | a field the version before needs is gone from the file (`oms/trades.py`) | yes | yes |
 | LF-1 | `test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again` | a file without the count does not load (`oms/trades.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_held]` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_held_no_price]` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_sold]` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_part_held]` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_known_outcome_is_told_as_after_a_restart[_sold]` | a trade that has closed is not known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_one_that_ended_with_nothing_bought_stays_unknown` | an entry that bought nothing is known by its end (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_not_known_stays_unknown` | an entry nobody has found (`absent`) is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_one_that_works_stays_unknown_until_it_ends` | an entry that still works is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_the_trades_state_alone_does_not_make_it_known[open]` | an order without an outcome is known by its trade's state (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_the_trades_state_alone_does_not_make_it_known[exiting]` | an order without an outcome is known by its trade's state (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_the_trades_state_alone_does_not_make_it_known[closed]` | an order without an outcome is known by its trade's state (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_with_nothing_bought_it_is_not_known[open]` | a trade that bought nothing is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_with_nothing_bought_it_is_not_known[exiting]` | a trade that bought nothing is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_with_nothing_bought_it_is_not_known[closed]` | a trade that bought nothing is known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_it_stays_told_while_its_sell_is_out` | a trade being sold is not known (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_a_late_fill_after_absent_is_told` | the first answer is told for ever (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_it_is_a_read_and_nothing_else` | the read changes the kept answer (`gateway.py`) | yes | yes |
+| KO-1 | `test_ko1_an_answer_that_was_given_is_told_as_it_was[accepted]` | any answer is replaced once the outcome is known (`gateway.py`) | yes | yes |
