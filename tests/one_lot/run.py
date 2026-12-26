@@ -18,7 +18,7 @@ for i in range(int(sys.argv[1]), len(lines), machines):
         shutil.copy(f, tree / "tests" / f.name)
     env = {**os.environ, "PYTHONHASHSEED": "0", "PYTHONPATH": "src:tests", "PYTHONDONTWRITEBYTECODE": "1"}
     words = command.split()
-    if "botnights" in command:  # the bot beside it: its own `tests` package first
+    if "botnights" in command or "twoday" in command:  # the bot beside it: its own `tests` package first
         env["PYTHONPATH"] = f"{root.parent}/oc/src:{root.parent}/oc:src:tests"
     while "=" in words[0]:
         k, v = words.pop(0).split("=", 1)
