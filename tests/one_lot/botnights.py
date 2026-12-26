@@ -37,6 +37,19 @@ class R(NetRig):
 
 
 rigmod.Rig = R
+if os.environ.get("HALF"):  # the night of 2 December is a half day: the market closes at 13:00
+    def calendar():
+        rows = []
+        d = dt.date(2026, 11, 23)
+        while d <= dt.date(2026, 12, 31):
+            if d.weekday() < 5 and d not in (dt.date(2026, 11, 26), dt.date(2026, 12, 25)):
+                close = "13:00" if d in (dt.date(2026, 11, 27), dt.date(2026, 12, 2), dt.date(2026, 12, 24)) else "16:00"
+                rows.append({"date": d.isoformat(), "open": "09:30", "close": close})
+            d += dt.timedelta(days=1)
+        return Calendar(rows, dt.date(2026, 11, 23), dt.date(2026, 12, 31))  # noqa: F821
+
+    __import__("quantdesk_options_clone.levels", fromlist=["x"]).HALF_DAYS.add("2026-12-02")  # the bot's own list, too
+    rigmod.calendar.__code__ = calendar.__code__  # everywhere it was handed out already, too
 AUTO = os.environ.get("AUTO")  # AUTO=1: the night arms itself (the real chain, the cap on); AUTO=0: the owner arms
 if AUTO == "1":
     from quantdesk_core.config import Environment
@@ -201,12 +214,26 @@ def night(seed, lax, tmp):
             dies = (150.0, 10)
     if os.environ.get("CL"):  # a healthy broker: no fault, no slowness
         prof, slow, delay, latency, fill_after = "quiet", 0.0, 6, 0.0, 0
-        kill, shape = None, os.environ.get("SHAPE", "flat")
+        kill, dies, shape = None, None, os.environ.get("SHAPE", "flat")
         turn = float(os.environ.get("TURN", turn))
     if os.environ.get("RS"):  # RS=<s after the purchase|any>:<s down>: the order service restarts then, whatever the night
         z, y = os.environ["RS"].split(":")
         dies = (h("rs", seed).uniform(5, 300) if z == "any" else float(z), float(y))
     fill_after, latency = float(os.environ.get("FILL", fill_after)), float(os.environ.get("CANCEL", latency))  # slow fills, slow cancels
+    more = [tuple(float(x) for x in z.split(":")) for z in filter(None, os.environ.get("RS2", "").split(","))]  # RS2=<s after the purchase>:<s down>,...
+    if os.environ.get("DIEAT"):  # DIEAT=<HH:MM:SS>:<s down>,...: the service dies at a time of the day, bought or not
+        dies = dies if os.environ.get("RS") else (None, 0)
+    if os.environ.get("SKEW"):  # SKEW=<HH:MM or s after the purchase>/<s for which>/<s the broker's clock is behind>
+        *k0, k1, k2 = os.environ["SKEW"].split("/")
+        k_from = [n.at(k0[0]) if ":" in k0[0] else None]
+
+        def skewed():
+            if k_from[0] is None and t0[0] is not None:
+                k_from[0] = t0[0] + dt.timedelta(seconds=float(k0[0]))
+            on_ = k_from[0] is not None and 0 <= (r.clock() - k_from[0]).total_seconds() < float(k1)
+            r.b.clock_skew = dt.timedelta(seconds=float(k2) if on_ else 0)
+
+        r.on_time.append(skewed)
     if os.environ.get("KS"):  # KS=<s>: a full stop so long after the restart's death
         kill = dies[0] + float(os.environ["KS"])
     if os.environ.get("NOEXIT"):  # the bot's requests to sell are lost, so the lot is held until the service closes
@@ -400,13 +427,17 @@ def night(seed, lax, tmp):
             assert r.real.account_verified is False
 
         n._next_process = unverified
-        due = [True]
+        due = [(lambda x=x: at() >= x, y) for x, y in [dies, *more]] if dies[0] is not None else []
+        due += [(lambda w=n.at(z[:5], int(z[6:8])): r.clock() >= w, float(z[9:])) for z in filter(None, os.environ.get("DIEAT", "").split(","))]
         poll = n.gateway_poll
 
         def gateway_poll():
-            if due[0] and at() >= dies[0]:
-                due[0] = False
-                n._died()
+            for x in due:
+                if not n._down() and x[0]():
+                    due.remove(x)
+                    n.down_s = x[1]
+                    n._died()
+                    break
             return poll()
 
         n.gateway_poll = gateway_poll
@@ -437,7 +468,7 @@ def night(seed, lax, tmp):
         "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],
         "actor": arming_actor[0], "signals": signals,
         "seed": seed, "prof": prof, "lax": lax, "bucket": bucket, "p": p, "begin": begin, "len": length, "slow": slow, "delay": delay, "latency": latency,
-        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0]), dies[1]], "shape": shape, "turn": round(turn),
+        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0] or 0), dies[1]], "skewed": os.environ.get("SKEW"), "shape": shape, "turn": round(turn),
         "asked": t0[0] is not None, "buys": buys, "sells": sells, "low": m["low"], "end": [held, out], "bare": round(m["bare"]), "eps": eps, "over": round(m["over"]),
         "left_end": round(m["left"]), "secs": round(at()), "trades": [[t.state, t.held, t.exit_reason] for t in r.oms.trades.values()],
         "bot": [[x.active, x.fill, x.exit_reason] for x in n.r.plans] if n.r else None, "pages": first_page, "bot_pages": len(n.pages.keys()),
