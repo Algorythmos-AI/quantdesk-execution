@@ -73,6 +73,7 @@ READ_REFUSED_S = dt.timedelta(seconds=10)  # how long a read the broker refuses 
 READ_REFUSED_EVERY = dt.timedelta(seconds=30)  # and how far apart after that
 # FP-1: a sale whose price is not told for this long is paged, once a trade
 FILL_PRICE_WAIT = dt.timedelta(seconds=60)
+ENTRY_PRICE_SHOWN = "ENTRY_PRICE_SHOWN"  # FP-2: the entry's price is the position's average, not told by its order yet
 # A remembered stop move whose cancel was not taken (refused, a 429, the read before it failing) waits before the
 # next try: 5 s, doubled each time, 60 s at most. It is upkeep; it never crowds a flatten out of the budget.
 MOVE_BACKOFF_S = 5.0
@@ -103,6 +104,16 @@ RESIZE_SHORT_MAX_S = 15.0  # a stop for fewer lots than held is resized again wi
 # WARN_PAGES or NOTICE_PAGES, so it is urgent like every other page: until the disk has room, what the trades have
 # become is held in this process only.
 TRADE_FILE_UNWRITABLE = "TRADE_FILE_UNWRITABLE"
+
+
+def _noted(t: Trade, code: str) -> bool:
+    return any(n[1:2] == [code] for n in t.notes)
+
+
+def _of_today(t: Trade, today: str) -> bool:
+    """The trade is open, or was opened or last worked on (closed, say) this New York day."""
+    last = dt.datetime.fromisoformat(t.notes[-1][0]).astimezone(ET).date().isoformat() if t.notes else ""
+    return t.active or today in (t.date, last)
 
 
 class QuoteSource(Protocol):
@@ -1365,7 +1376,11 @@ class OMS:
         GONE_VIEWS_S: by the order's id, and when that got no answer twice in the order list. The lots of a sale without a
         price are sold (`Trade.held`), but the sale is not booked, and a trade without its entry's price counts nothing in
         the loss limits either; so the trades of the day that closed are asked about too, and on later days those that sold
-        lots without a price (FP-1)."""
+        lots without a price (FP-1).
+
+        No read while any trade holds a lot (FP-2): one that gets no answer takes 13 s, and with one such call in the
+        last 120 s the rule for a lost lease store has no time left to close anything (risk/database_lost.py)."""
+        holds = self._any_lots()
         for t in self.trades.values():
             start = self.s.resolver.steady()
             overdue = start - self._unknown_since.get(t.trade_id, start) >= FILL_PRICE_WAIT and not t.price_overdue
@@ -1376,6 +1391,8 @@ class OMS:
                 if leg is None or not leg.broker_id or not leg.filled_qty or leg.avg_price is not None:
                     if leg is not None and leg.broker_id in t.unpriced:
                         self._book_leg(t, leg.broker_id)  # the stream told the price when the trade was closed (FP-1)
+                    continue
+                if holds:
                     continue
                 key, now = f"price:{cid}", self.s.resolver.steady()
                 tries, last = self._price_asked.get(cid, (0, now))
@@ -1392,6 +1409,12 @@ class OMS:
                     self._book_leg(t, leg.broker_id)  # a closed trade is worked no more: its price is booked here
             # the stop the broker made with a stock's entry is an order of the trade that no leg here is (FP-1)
             for made in [i for i in t.unpriced if i not in self.s.ob.by_broker_id]:
+                known = self.s.known(made)  # what the stream told of it, with no call
+                if known is not None and known.filled_avg_price and known.filled_qty >= t.unpriced[made]:
+                    self._book_sell(t, known)
+                    continue
+                if holds:
+                    continue
                 tries, last = self._price_asked.get(made, (0, start))
                 if tries < 2 or (start - last).total_seconds() >= GONE_VIEWS_S or overdue:
                     self._price_asked[made] = tries + 1, start
@@ -1399,8 +1422,9 @@ class OMS:
                         if (o := self.s.read_id(made)) is not None:
                             self._book_sell(t, o)
             entry = self.s.ob.legs.get(t.entry_cid)
-            if t.avg_entry is None and t.filled_qty and entry is not None and entry.avg_price is not None:
-                t.avg_entry = entry.avg_price
+            own = entry.avg_price if entry is not None and t.filled_qty else None
+            if own not in (None, t.avg_entry) and (t.avg_entry is None or _noted(t, ENTRY_PRICE_SHOWN)):
+                t.avg_entry = own
                 self.save(t)
                 self.note(t, "ENTRY_PRICE_LATE", t.avg_entry)
             if not t.result_unknown:
@@ -1409,6 +1433,29 @@ class OMS:
                 self.note_once(t, "FILL_PRICE_MISSING")
             else:
                 self._unknown_since.setdefault(t.trade_id, start)
+
+    def _any_lots(self) -> bool:
+        """A trade holds a lot, or its entry is told as filled and that is not booked yet."""
+        legs = self.s.ob.legs
+        return any(
+            t.held > 0 or ((e := legs.get(t.entry_cid)) is not None and e.filled_qty > t.filled_qty)
+            for t in self.active()
+        )
+
+    def entry_prices_shown(self, positions: Mapping[str, Position], today: str) -> None:
+        """FP-2: an engine works its trade only with the entry's price. While the order has not told it, it is the
+        average of the position in this poll's own view (`positions`), with no call: only of a row that is exactly
+        this trade's lots, none of them sold, on a symbol no other trade has or had today (a late row would lend its
+        price). `price_fills` puts the order's own price in its place. A figure: no stop, sell or size here uses it."""
+        for t in self.active():
+            row = positions.get(t.symbol)
+            if t.avg_entry is not None or t.held <= 0 or t.sells or t.unpriced or row is None:
+                continue
+            exact = row.qty == t.held and row.broker_qty in (None, row.qty) and row.avg_entry_price > 0
+            others = (x for x in self.trades.values() if x is not t and x.symbol == t.symbol)
+            if exact and not any(_of_today(x, today) for x in others):
+                t.avg_entry = row.avg_entry_price
+                self.note(t, ENTRY_PRICE_SHOWN, t.avg_entry)
 
     def _late_entry_fills(self, t: Trade) -> None:
         """An open trade whose entry is not known terminal (the H1 timer ran out before the cancel was confirmed):

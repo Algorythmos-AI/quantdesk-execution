@@ -3077,3 +3077,24 @@ unit/test_own_stop_without_a_price.py: how many it sold ends the hold on the tra
 - `test_fx11_a_count_that_grows_without_a_price_is_never_sold_twice`
 - `test_fx11_while_the_count_itself_is_not_known_the_trade_is_held`
 - `test_fx11_a_part_its_own_stop_sold_without_a_price_does_not_keep_the_rest_from_its_close` (unit/test_own_stop_after_restart.py)
+
+## FP-2: no read for a price while a lot is held, and the entry's price from the poll's own positions
+
+unit/test_entry_price_shown.py. The tests of LO-19 (unit/test_fill_without_price.py) ask for the price once nothing is held.
+
+- `test_fp2_a_price_nobody_tells_never_keeps_the_lost_database_from_its_close`
+- `test_fp2_no_price_is_read_while_a_lot_is_held`
+- `test_fp2_the_price_of_an_earlier_sale_waits_until_nothing_is_held_and_is_then_booked`
+- `test_fp2_the_price_of_the_stop_the_broker_made_waits_like_the_others`
+- `test_fp2_a_lot_told_and_not_booked_yet_is_held_too`
+- `test_fp2_a_price_the_stream_tells_while_a_lot_is_held_is_booked`
+- `test_fp2_the_engine_has_its_entry_price_at_the_poll_that_books_the_fill`
+- `test_fp2_a_row_that_is_not_exactly_this_trades_gives_no_price`
+- `test_fp2_a_row_an_earlier_trade_of_the_day_may_have_left_gives_no_price`
+- `test_fp2_a_trade_of_an_earlier_day_on_the_symbol_takes_no_price_away`
+- `test_fp2_an_old_or_incomplete_view_gives_no_price`
+- `test_fp2_a_lot_already_sold_leaves_the_row_out`
+- `test_fp2_the_orders_own_price_takes_the_place_of_the_row`
+- `test_fp2_a_restart_before_the_first_poll_takes_the_row_too`
+- `test_fp2_an_entry_that_goes_on_filling_has_the_average_of_all_its_lots`
+- `test_fp2_shares_under_the_stop_of_their_own_entry`
