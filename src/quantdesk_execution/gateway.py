@@ -3040,7 +3040,7 @@ class Gateway:
     def _entry_known(self, t: Trade) -> bool:
         """Whether an entry is known to have bought: its order has an outcome and its lot was taken over. Not while it
         works (this service withdraws it at its time to live itself), not `absent`, which a late fill reopens, and not
-        `aborted`: no lot is held then, and an engine told of it could buy again, which it does not do today."""
+        `aborted`: nothing was bought, so there is no lot to take over."""
         leg = self.oms.s.ob.legs.get(t.entry_cid)
         if leg is None or leg.unresolved:
             return False

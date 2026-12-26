@@ -27969,6 +27969,20 @@ BREAKS += [
         "any answer is replaced once the outcome is known",
         ('res.status == "unknown" and self._entry_known(t)', "self._entry_known(t)"),
     ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_a_refusal_kept_from_a_re_post_is_told_as_it_was",
+        "gateway.py",
+        "any answer is replaced once the outcome is known",
+        ('res.status == "unknown" and self._entry_known(t)', "self._entry_known(t)"),
+    ),
+    b(
+        "KO-1",
+        f"{KO}::test_ko1_with_a_part_bought_and_the_rest_still_working_it_stays_unknown",
+        "gateway.py",
+        "a part bought counts as known while the rest still works",
+        ('return t.state in ("open", "exiting", "closed") and t.filled_qty > 0', "return t.filled_qty > 0"),
+    ),
 ]
 
 AG = "unit/test_account_unreadable.py"

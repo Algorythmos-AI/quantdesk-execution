@@ -3269,6 +3269,8 @@ next restart, also when the service held the lot or had sold it: an engine then 
 - `test_ko1_a_late_fill_after_absent_is_told`
 - `test_ko1_it_is_a_read_and_nothing_else`
 - `test_ko1_an_answer_that_was_given_is_told_as_it_was`
+- `test_ko1_with_a_part_bought_and_the_rest_still_working_it_stays_unknown`
+- `test_ko1_a_refusal_kept_from_a_re_post_is_told_as_it_was`
 
 ## FV-1: only the account cannot be read (unit/test_account_unreadable.py)
 

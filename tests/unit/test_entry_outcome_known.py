@@ -184,3 +184,32 @@ def test_ko1_an_answer_that_was_given_is_told_as_it_was(tmp_path: Path, answer: 
         polls(r, 10)
         assert r.trade(doc).state == "open"
     assert _said(_view(r, doc)) == {"status": answer, "codes": res.codes}
+
+
+def test_ko1_with_a_part_bought_and_the_rest_still_working_it_stays_unknown(tmp_path: Path) -> None:
+    r, doc, t = _lost(tmp_path, qty=3)
+    _show(r, t)
+    r.b.slow_cancel = True  # the rest's cancel has not landed
+    r.b.fill(t.entry_cid, "2.00", 1)
+    seen = 0
+    for _ in range(4):
+        r.gw.poll()
+        if t.filled_qty == 1 and t.state == "entering":
+            seen += 1
+            assert _said(_view(r, doc)) == LOST
+        r.clock.sleep(1)
+    assert seen  # it was really met
+
+
+def test_ko1_a_refusal_kept_from_a_re_post_is_told_as_it_was(tmp_path: Path) -> None:
+    """The limit named in docs/engine-api.md: `state` says that the lot is held."""
+    r, doc, t = _lost(tmp_path)
+    polls(r, 200)
+    assert t.state == "absent"
+    again = r.submit(doc)
+    assert again.status == "refused" and again.codes == ["NOT_PLACED"]
+    _show(r, t)
+    r.b.fill(t.entry_cid, "2.00")
+    polls(r, 130)
+    v = _view(r, doc)
+    assert _said(v) == {"status": "refused", "codes": ["NOT_PLACED"]} and v["state"] == "open"
