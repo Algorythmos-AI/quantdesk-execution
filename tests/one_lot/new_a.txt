@@ -1,0 +1,51 @@
+ID|DBL=60 ACC=held:0:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=60 ACC=exit:0:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=60 ACC=kill:0:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=60 EXP=2026-12-04 NOEXIT=1 ACC=close:0:503 tests/botnights.py 0 8 strict 16:06
+ID|DBL=200 ACC=held:0:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=200 ACC=exit:0:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=200 ACC=kill:0:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=200 EXP=2026-12-04 NOEXIT=1 ACC=close:0:503 tests/botnights.py 0 8 strict 16:06
+ID|DBL=600 ACC=held:0:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 ACC=exit:0:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 ACC=kill:0:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 EXP=2026-12-04 NOEXIT=1 ACC=close:0:503 tests/botnights.py 0 8 strict 16:06
+ID|DBL=600 ACC=held:0:503 tests/botnights.py 8 8 strict 11:15
+ID|DBL=600 ACC=held:0:503 tests/botnights.py 0 16 lax 11:15
+ID|DBL=600 ACC=kill:0:503 tests/botnights.py 8 8 strict 11:15
+ID|DBL=600 ACC=kill:0:503 tests/botnights.py 0 16 lax 11:15
+ID|DBL=60 ACC=held:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=60 ACC=exit:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=60 ACC=kill:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=60 EXP=2026-12-04 NOEXIT=1 ACC=close:1800:503 tests/botnights.py 0 8 strict 16:06
+ID|DBL=200 ACC=held:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=200 ACC=exit:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=200 ACC=kill:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=200 EXP=2026-12-04 NOEXIT=1 ACC=close:1800:503 tests/botnights.py 0 8 strict 16:06
+ID|DBL=600 ACC=held:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 ACC=exit:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 ACC=kill:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 EXP=2026-12-04 NOEXIT=1 ACC=close:1800:503 tests/botnights.py 0 8 strict 16:06
+ID|DBL=600 ACC=held:1800:503 tests/botnights.py 8 8 strict 11:15
+ID|DBL=600 ACC=held:1800:503 tests/botnights.py 0 16 lax 11:15
+ID|DBL=600 ACC=kill:1800:503 tests/botnights.py 8 8 strict 11:15
+ID|DBL=600 ACC=kill:1800:503 tests/botnights.py 0 16 lax 11:15
+ID|DBL=600 ACC=held:1800:429 tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 ACC=held:1800:slow tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 ACC=held:1800:none tests/botnights.py 0 8 strict 11:15
+ID|DBL=60 ACC=held:1800:slow tests/botnights.py 0 8 strict 11:15
+ID|DBL=60 ACC=held:1800:slow tests/botnights.py 8 8 strict 11:15
+ID|DBL=200 ACC=held:1800:slow tests/botnights.py 0 8 strict 11:15
+ID|DBL=200 ACC=held:1800:slow tests/botnights.py 8 8 strict 11:15
+ID|DBL=600 ACC=held:1800:slow tests/botnights.py 8 8 strict 11:15
+ID|DBL=600 ACC=exit:1800:slow tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 ACC=kill:1800:slow tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 EXP=2026-12-04 NOEXIT=1 ACC=close:1800:slow tests/botnights.py 0 8 strict 16:06
+ID|DBL=60 ACC=held:1800:none tests/botnights.py 0 8 strict 11:15
+ID|DBL=60 ACC=held:1800:none tests/botnights.py 8 8 strict 11:15
+ID|DBL=200 ACC=held:1800:none tests/botnights.py 0 8 strict 11:15
+ID|DBL=200 ACC=held:1800:none tests/botnights.py 8 8 strict 11:15
+ID|DBL=600 ACC=held:1800:none tests/botnights.py 8 8 strict 11:15
+ID|DBL=600 ACC=exit:1800:none tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 ACC=kill:1800:none tests/botnights.py 0 8 strict 11:15
+ID|DBL=600 EXP=2026-12-04 NOEXIT=1 ACC=close:1800:none tests/botnights.py 0 8 strict 16:06

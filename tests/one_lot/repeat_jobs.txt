@@ -30,3 +30,5 @@ ID|tests/botnights.py 1050 25 strict
 ID|tests/botnights.py 1075 25 strict
 ID|tests/botnights.py 1000 25 lax
 ID|tests/botnights.py 1025 25 lax
+ID|ACC=exit:300:429 tests/botnights.py 8 8 strict 11:15
+ID|ACC=exit:1800:429 tests/botnights.py 8 8 strict 11:15
