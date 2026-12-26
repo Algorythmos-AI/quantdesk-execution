@@ -1,0 +1,210 @@
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19300:10 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19300:10 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|X=1 tests/botnights.py 1172 1 strict
+ID|X=1 tests/botnights.py 1172 1 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|X=1 tests/botnights.py 1477 1 strict
+ID|X=1 tests/botnights.py 1477 1 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|X=1 tests/botnights.py 1469 1 strict
+ID|X=1 tests/botnights.py 1469 1 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|X=1 tests/botnights.py 1419 1 strict
+ID|X=1 tests/botnights.py 1419 1 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19300:40 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19300:40 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=21 DIES=10:10 tests/botnights.py 0 4 strict
+ID|LATE=21 DIES=10:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=40 DIES=10:10 tests/botnights.py 0 4 strict
+ID|LATE=40 DIES=10:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=80 DIES=10:10 tests/botnights.py 0 4 strict
+ID|LATE=80 DIES=10:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=120 DIES=10:10 tests/botnights.py 0 4 strict
+ID|LATE=120 DIES=10:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19360:10 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19360:10 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=51 DIES=10:40 tests/botnights.py 0 4 strict
+ID|LATE=51 DIES=10:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=70 DIES=10:40 tests/botnights.py 0 4 strict
+ID|LATE=70 DIES=10:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=110 DIES=10:40 tests/botnights.py 0 4 strict
+ID|LATE=110 DIES=10:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=150 DIES=10:40 tests/botnights.py 0 4 strict
+ID|LATE=150 DIES=10:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19360:40 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19360:40 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=41 DIES=30:10 tests/botnights.py 0 4 strict
+ID|LATE=41 DIES=30:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=60 DIES=30:10 tests/botnights.py 0 4 strict
+ID|LATE=60 DIES=30:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=100 DIES=30:10 tests/botnights.py 0 4 strict
+ID|LATE=100 DIES=30:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=140 DIES=30:10 tests/botnights.py 0 4 strict
+ID|LATE=140 DIES=30:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19400:10 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19400:10 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=71 DIES=30:40 tests/botnights.py 0 4 strict
+ID|LATE=71 DIES=30:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=90 DIES=30:40 tests/botnights.py 0 4 strict
+ID|LATE=90 DIES=30:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=130 DIES=30:40 tests/botnights.py 0 4 strict
+ID|LATE=130 DIES=30:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=170 DIES=30:40 tests/botnights.py 0 4 strict
+ID|LATE=170 DIES=30:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19400:40 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19400:40 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=71 DIES=60:10 tests/botnights.py 0 4 strict
+ID|LATE=71 DIES=60:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=90 DIES=60:10 tests/botnights.py 0 4 strict
+ID|LATE=90 DIES=60:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=130 DIES=60:10 tests/botnights.py 0 4 strict
+ID|LATE=130 DIES=60:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=170 DIES=60:10 tests/botnights.py 0 4 strict
+ID|LATE=170 DIES=60:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19425:10 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19425:10 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=101 DIES=60:40 tests/botnights.py 0 4 strict
+ID|LATE=101 DIES=60:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=120 DIES=60:40 tests/botnights.py 0 4 strict
+ID|LATE=120 DIES=60:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=160 DIES=60:40 tests/botnights.py 0 4 strict
+ID|LATE=160 DIES=60:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=200 DIES=60:40 tests/botnights.py 0 4 strict
+ID|LATE=200 DIES=60:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=94 DIES=83:10 tests/botnights.py 0 4 strict
+ID|LATE=94 DIES=83:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=113 DIES=83:10 tests/botnights.py 0 4 strict
+ID|LATE=113 DIES=83:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=153 DIES=83:10 tests/botnights.py 0 4 strict
+ID|LATE=153 DIES=83:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=193 DIES=83:10 tests/botnights.py 0 4 strict
+ID|LATE=193 DIES=83:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=124 DIES=83:40 tests/botnights.py 0 4 strict
+ID|LATE=124 DIES=83:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=143 DIES=83:40 tests/botnights.py 0 4 strict
+ID|LATE=143 DIES=83:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=183 DIES=83:40 tests/botnights.py 0 4 strict
+ID|LATE=183 DIES=83:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19425:40 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19425:40 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=223 DIES=83:40 tests/botnights.py 0 4 strict
+ID|LATE=223 DIES=83:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=131 DIES=120:10 tests/botnights.py 0 4 strict
+ID|LATE=131 DIES=120:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=150 DIES=120:10 tests/botnights.py 0 4 strict
+ID|LATE=150 DIES=120:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=190 DIES=120:10 tests/botnights.py 0 4 strict
+ID|LATE=190 DIES=120:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=230 DIES=120:10 tests/botnights.py 0 4 strict
+ID|LATE=230 DIES=120:10 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19435:10 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19435:10 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=161 DIES=120:40 tests/botnights.py 0 4 strict
+ID|LATE=161 DIES=120:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=180 DIES=120:40 tests/botnights.py 0 4 strict
+ID|LATE=180 DIES=120:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=220 DIES=120:40 tests/botnights.py 0 4 strict
+ID|LATE=220 DIES=120:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=260 DIES=120:40 tests/botnights.py 0 4 strict
+ID|LATE=260 DIES=120:40 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=124 DIES=83:40 KS=20 tests/botnights.py 0 4 strict
+ID|LATE=124 DIES=83:40 KS=20 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19435:40 tests/botnights.py 0 2 strict 15:58
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19435:40 tests/botnights.py 0 2 strict 15:58
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=124 DIES=83:40 KS=100 tests/botnights.py 0 4 strict
+ID|LATE=124 DIES=83:40 KS=100 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=153 DIES=83:40 KS=20 tests/botnights.py 0 4 strict
+ID|LATE=153 DIES=83:40 KS=20 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|LATE=153 DIES=83:40 KS=100 tests/botnights.py 0 4 strict
+ID|LATE=153 DIES=83:40 KS=100 tests/botnights.py 0 4 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 tests/botnights.py 5000 10 strict
+ID|RS=any:10 tests/botnights.py 5000 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 tests/botnights.py 5010 10 strict
+ID|RS=any:10 tests/botnights.py 5010 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|ACC=restart:60:503 tests/botnights.py 0 8 strict 11:15
+ID|ACC=restart:60:503 tests/botnights.py 0 8 strict 11:15
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 tests/botnights.py 5020 10 strict
+ID|RS=any:10 tests/botnights.py 5020 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 tests/botnights.py 5030 10 strict
+ID|RS=any:10 tests/botnights.py 5030 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 tests/botnights.py 5040 10 strict
+ID|RS=any:10 tests/botnights.py 5040 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 tests/botnights.py 5050 10 strict
+ID|RS=any:10 tests/botnights.py 5050 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 tests/botnights.py 5060 10 strict
+ID|RS=any:10 tests/botnights.py 5060 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|ACC=restart:300:503 tests/botnights.py 0 8 strict 11:15
+ID|ACC=restart:300:503 tests/botnights.py 0 8 strict 11:15
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 tests/botnights.py 5070 10 strict
+ID|RS=any:10 tests/botnights.py 5070 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 KS=20 tests/botnights.py 5100 10 strict
+ID|RS=any:10 KS=20 tests/botnights.py 5100 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 KS=20 tests/botnights.py 5110 10 strict
+ID|RS=any:10 KS=20 tests/botnights.py 5110 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 KS=20 tests/botnights.py 5120 10 strict
+ID|RS=any:10 KS=20 tests/botnights.py 5120 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 KS=20 tests/botnights.py 5130 10 strict
+ID|RS=any:10 KS=20 tests/botnights.py 5130 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|ACC=restart:1800:503 tests/botnights.py 0 8 strict 11:15
+ID|ACC=restart:1800:503 tests/botnights.py 0 8 strict 11:15
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:40 KS=90 tests/botnights.py 5140 10 strict
+ID|RS=any:40 KS=90 tests/botnights.py 5140 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:40 KS=90 tests/botnights.py 5150 10 strict
+ID|RS=any:40 KS=90 tests/botnights.py 5150 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:40 KS=90 tests/botnights.py 5160 10 strict
+ID|RS=any:40 KS=90 tests/botnights.py 5160 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:40 KS=90 tests/botnights.py 5170 10 strict
+ID|RS=any:40 KS=90 tests/botnights.py 5170 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SAME=1172 RS=any:40 tests/botnights.py 5200 10 strict
+ID|SAME=1172 RS=any:40 tests/botnights.py 5200 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|ACC=restart:60:slow tests/botnights.py 0 8 strict 11:15
+ID|ACC=restart:60:slow tests/botnights.py 0 8 strict 11:15
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SAME=1172 RS=any:40 tests/botnights.py 5210 10 strict
+ID|SAME=1172 RS=any:40 tests/botnights.py 5210 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SAME=1172 RS=any:40 tests/botnights.py 5220 10 strict
+ID|SAME=1172 RS=any:40 tests/botnights.py 5220 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|SAME=1172 RS=any:40 tests/botnights.py 5230 10 strict
+ID|SAME=1172 RS=any:40 tests/botnights.py 5230 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=0.5:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=0.5:10 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=0.5:40 tests/botnights.py 0 2 strict
+ID|CL=1 RS=0.5:40 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|ACC=restart:300:slow tests/botnights.py 0 8 strict 11:15
+ID|ACC=restart:300:slow tests/botnights.py 0 8 strict 11:15
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=1:1 tests/botnights.py 0 2 strict
+ID|CL=1 RS=1:1 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=1:10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=1:10 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=1:40 tests/botnights.py 0 2 strict
+ID|CL=1 RS=1:40 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:10 KS=-2 FILL=30 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:10 KS=-2 FILL=30 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:40 KS=-2 FILL=30 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:40 KS=-2 FILL=30 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|ACC=restart:1800:slow tests/botnights.py 0 8 strict 11:15
+ID|ACC=restart:1800:slow tests/botnights.py 0 8 strict 11:15
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:10 KS=-1 FILL=5 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:10 KS=-1 FILL=5 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:40 KS=-1 FILL=5 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:40 KS=-1 FILL=5 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:10 KS=-1 FILL=10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:10 KS=-1 FILL=10 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:40 KS=-1 FILL=10 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:40 KS=-1 FILL=10 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:10 KS=-2 CANCEL=8 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:10 KS=-2 CANCEL=8 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:40 KS=-2 CANCEL=8 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:40 KS=-2 CANCEL=8 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:10 KS=-6 CANCEL=8 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:10 KS=-6 CANCEL=8 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:40 KS=-6 CANCEL=8 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:40 KS=-6 CANCEL=8 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:10 KS=-3 FILL=10 CANCEL=8 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:10 KS=-3 FILL=10 CANCEL=8 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|CL=1 RS=62:40 KS=-3 FILL=10 CANCEL=8 tests/botnights.py 0 2 strict
+ID|CL=1 RS=62:40 KS=-3 FILL=10 CANCEL=8 tests/botnights.py 0 2 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 KS=-3 FILL=10 tests/botnights.py 5300 10 strict
+ID|RS=any:10 KS=-3 FILL=10 tests/botnights.py 5300 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 KS=-3 FILL=10 tests/botnights.py 5310 10 strict
+ID|RS=any:10 KS=-3 FILL=10 tests/botnights.py 5310 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 KS=-3 FILL=10 tests/botnights.py 5320 10 strict
+ID|RS=any:10 KS=-3 FILL=10 tests/botnights.py 5320 10 strict
+bcc2d5593a7c215c2f6c03efecda859186f0dc85|RS=any:10 KS=-3 FILL=10 tests/botnights.py 5330 10 strict
+ID|RS=any:10 KS=-3 FILL=10 tests/botnights.py 5330 10 strict

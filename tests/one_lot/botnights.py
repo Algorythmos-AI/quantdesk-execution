@@ -199,6 +199,16 @@ def night(seed, lax, tmp):
             kill = 200.0
         if acc[0] == "restart":  # the next process starts while the account cannot be read
             dies = (150.0, 10)
+    if os.environ.get("CL"):  # a healthy broker: no fault, no slowness
+        prof, slow, delay, latency, fill_after = "quiet", 0.0, 6, 0.0, 0
+        kill, shape = None, os.environ.get("SHAPE", "flat")
+        turn = float(os.environ.get("TURN", turn))
+    if os.environ.get("RS"):  # RS=<s after the purchase|any>:<s down>: the order service restarts then, whatever the night
+        z, y = os.environ["RS"].split(":")
+        dies = (h("rs", seed).uniform(5, 300) if z == "any" else float(z), float(y))
+    fill_after, latency = float(os.environ.get("FILL", fill_after)), float(os.environ.get("CANCEL", latency))  # slow fills, slow cancels
+    if os.environ.get("KS"):  # KS=<s>: a full stop so long after the restart's death
+        kill = dies[0] + float(os.environ["KS"])
     if os.environ.get("NOEXIT"):  # the bot's requests to sell are lost, so the lot is held until the service closes
         through = n._through
 
@@ -280,6 +290,24 @@ def night(seed, lax, tmp):
         return x.choice([*LOST, *CODES, "wrong", "twice", "stale", "short", "no_newest"])
 
     r.fault = fault
+    lists = [0, {}, None, None]  # reads of the order list that a poll asked for: answered, and refused by error
+    kind_ = type(r.real)
+    real_list = getattr(kind_, "_one_lot_list", kind_.orders_since)
+    kind_._one_lot_list = real_list
+
+    def orders_since(self, *aa, **kk):
+        try:
+            got = real_list(self, *aa, **kk)
+        except Exception as e:
+            lists[2] = lists[2] or [round(at()), str(e)[:40]]  # the first one refused
+            lists[1][str(e)[:40]] = lists[1].get(str(e)[:40], 0) + 1
+            raise
+        lists[0] += 1
+        if n.died_at and lists[3] is None:
+            lists[3] = round(at())  # the first one answered after a restart
+        return got
+
+    kind_.orders_since = orders_since
     real_match = n.match
 
     def match():  # an order fills at the earliest `fill_after` s after it came in
@@ -292,6 +320,7 @@ def night(seed, lax, tmp):
             o.status = s
 
     m = {"low": 0, "bare": 0.0, "longest": 0.0, "over": 0.0, "left": 0.0, "last": None, "bought": 0}
+    hold, holds = [None], []  # how long a trade is held because the order list is not read
     first_page, seen, told, killed, eps, on = {}, [0], {}, [False], [], [None]
 
     def look():
@@ -303,6 +332,12 @@ def night(seed, lax, tmp):
         if kill is not None and not killed[0] and a >= kill:
             killed[0] = True
             r.kill(3)
+        wait = [x for x in r.oms.trades.values() if x.active and x.trade_id in r.oms.unread]
+        if wait and hold[0] is None:
+            hold[0] = a
+        if not wait and hold[0] is not None:
+            holds.append([round(hold[0]), round(a - hold[0])])
+            hold[0] = None
         held = int(n.b.pos.get(sym[0], [0])[0])
         out = sum(o.qty - o.filled for o in n.b.working(sym[0]) if o.status != "held")
         m["low"] = min(m["low"], held)
@@ -372,6 +407,7 @@ def night(seed, lax, tmp):
             if str(x.get("ts"))[11:16] >= os.environ["ROWS"]:
                 print("ROW", json.dumps(x, default=str)[:420])
     return {
+        "holds": holds + ([[round(hold[0]), round(at() - hold[0]), "to the end"]] if hold[0] is not None else []), "lists": lists,
         "posts": posts, "buy_posts": getattr(r, "buys_sent", []), "bot_died": bot_died, "auto": AUTO, "died": [str(x)[11:19] for x in n.died_at],
         "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],
         "actor": arming_actor[0], "signals": signals,
