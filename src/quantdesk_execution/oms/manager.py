@@ -906,9 +906,14 @@ class OMS:
     def awaited_stop_ended(self, t: Trade) -> bool:
         """The stop that an exit asked away, for a sell that has not gone out, is known to have ended, by what
         `_end_stops` asks before a sell: its own order's answer, or views that show its lots free. A 404 or a missing
-        row says nothing. Never while the lease store is lost: its own rule decides then."""
+        row says nothing. With the lease store lost never once its cut-off leaves no time for the sell. That rule reads
+        such a stop itself, and takes one that has ended off the trade: the one the exit still waits for is told by then."""
         stop = t.stop_broker_id
-        if not stop or t.exit_hold_stop != stop or self.s.outage.lost():
+        if not t.exit_hold_stop or self.s.outage.late(self.sell_calls(t)):
+            return False
+        if not stop:
+            return self.s.outage.follows(t.trade_id)
+        if t.exit_hold_stop != stop:
             return False
         leg = self.s.ob.legs.get(self.s.ob.by_broker_id.get(stop, ""))
         if leg is not None and (leg.terminal or self._lots_free(leg)):

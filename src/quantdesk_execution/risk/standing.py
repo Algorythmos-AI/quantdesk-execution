@@ -445,11 +445,20 @@ class StandingStops:
     def _ahead(self) -> None:
         waiting, self._waiting = self._waiting, {}
         oms = self.gw.oms
+        outage = oms.s.outage
         # an engine's own exit is not looked at: it goes on when the engine posts it again
-        asked = [t for t in oms.active() if t.stop_broker_id and t.exit_hold_stop == t.stop_broker_id]
+        asked = [
+            t
+            for t in oms.active()
+            if t.exit_hold_stop
+            and (t.stop_broker_id == t.exit_hold_stop or (not t.stop_broker_id and outage.follows(t.trade_id)))
+        ]
         why_own = {t.trade_id: self.gw.own_close(t) for t in asked}
         due = [t for t in asked if why_own[t.trade_id] or _late(t) or self.closes(t)]
-        ended = {t.trade_id for t in due if oms.awaited_stop_ended(t)}
+        # with the lease store lost, or a stop that its rule took off the trade: only the gateway's own closes, which that
+        # rule leaves to it (`DatabaseLost._close`). It has the late trades and a silent engine's to itself
+        mine = [t for t in due if why_own[t.trade_id] or (t.stop_broker_id and not outage.lost())]
+        ended = {t.trade_id for t in mine if oms.awaited_stop_ended(t)}
         own = {i: why_own[i] for i in ended}
         trades = self._in_turn(
             [t for t in oms.active() if self._to_close(t, own=bool(own.get(t.trade_id)), ended=t.trade_id in ended)]
