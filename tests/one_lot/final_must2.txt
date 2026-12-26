@@ -1,0 +1,64 @@
+ID|AUTO=1 CL=1 LIVE=0 HBC=1 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=1 CL=1 LIVE=0 HBC=1 NOEXIT=1 tests/botnights.py 0 1 strict 11:25
+ID|AUTO=1 CL=1 LIVE=0 HBC=1 BOTOFF=10:27 tests/botnights.py 0 1 strict 10:50
+ID|AUTO=1 CL=1 LIVE=0 HBC=1 NOEXIT=1 BOTOFF=11:00 tests/botnights.py 0 1 strict 11:25
+ID|AUTO=1 CL=1 LIVE=0 HBC=1 BOTOFF=10:27 RS=300:10 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=1 CL=1 LIVE=0 HBC=1 BOTOFF=10:27 NOBUY=590/300 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=1 CL=1 LIVE=0 HBC=1 BOTOFF=10:27 SLOWA=5/600/300 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=1 CL=1 LIVE=0 SLOWA=2 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=0 SLOWA=5 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=0 SLOWA=6 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=0 SLOWA=9 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=0 SLOWA=12 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=0 SLOWA=6/60/30 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=0 SLOWA=6/305/60 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=0 SLOWA=12/305/60 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=0 NOEXIT=1 SLOWA=6/15530/300 tests/botnights.py 0 1 strict 15:12
+ID|AUTO=1 CL=1 LIVE=1 HBC=1 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=1 CL=1 LIVE=1 HBC=1 NOEXIT=1 tests/botnights.py 0 1 strict 11:25
+ID|AUTO=1 CL=1 LIVE=1 HBC=1 BOTOFF=10:27 tests/botnights.py 0 1 strict 10:50
+ID|AUTO=1 CL=1 LIVE=1 HBC=1 NOEXIT=1 BOTOFF=11:00 tests/botnights.py 0 1 strict 11:25
+ID|AUTO=1 CL=1 LIVE=1 HBC=1 BOTOFF=10:27 RS=300:10 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=1 CL=1 LIVE=1 HBC=1 BOTOFF=10:27 NOBUY=590/300 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=1 CL=1 LIVE=1 HBC=1 BOTOFF=10:27 SLOWA=5/600/300 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=1 CL=1 LIVE=1 SLOWA=2 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=1 SLOWA=5 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=1 SLOWA=6 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=1 SLOWA=9 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=1 SLOWA=12 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=1 SLOWA=6/60/30 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=1 SLOWA=6/305/60 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=1 SLOWA=12/305/60 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=1 CL=1 LIVE=1 NOEXIT=1 SLOWA=6/15530/300 tests/botnights.py 0 1 strict 15:12
+ID|AUTO=0 CL=1 LIVE=0 HBC=1 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=0 CL=1 LIVE=0 HBC=1 NOEXIT=1 tests/botnights.py 0 1 strict 11:25
+ID|AUTO=0 CL=1 LIVE=0 HBC=1 BOTOFF=10:27 tests/botnights.py 0 1 strict 10:50
+ID|AUTO=0 CL=1 LIVE=0 HBC=1 NOEXIT=1 BOTOFF=11:00 tests/botnights.py 0 1 strict 11:25
+ID|AUTO=0 CL=1 LIVE=0 HBC=1 BOTOFF=10:27 RS=300:10 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=0 CL=1 LIVE=0 HBC=1 BOTOFF=10:27 NOBUY=590/300 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=0 CL=1 LIVE=0 HBC=1 BOTOFF=10:27 SLOWA=5/600/300 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=0 CL=1 LIVE=0 SLOWA=2 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=0 SLOWA=5 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=0 SLOWA=6 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=0 SLOWA=9 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=0 SLOWA=12 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=0 SLOWA=6/60/30 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=0 SLOWA=6/305/60 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=0 SLOWA=12/305/60 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=0 NOEXIT=1 SLOWA=6/15530/300 tests/botnights.py 0 1 strict 15:12
+ID|AUTO=0 CL=1 LIVE=1 HBC=1 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=0 CL=1 LIVE=1 HBC=1 NOEXIT=1 tests/botnights.py 0 1 strict 11:25
+ID|AUTO=0 CL=1 LIVE=1 HBC=1 BOTOFF=10:27 tests/botnights.py 0 1 strict 10:50
+ID|AUTO=0 CL=1 LIVE=1 HBC=1 NOEXIT=1 BOTOFF=11:00 tests/botnights.py 0 1 strict 11:25
+ID|AUTO=0 CL=1 LIVE=1 HBC=1 BOTOFF=10:27 RS=300:10 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=0 CL=1 LIVE=1 HBC=1 BOTOFF=10:27 NOBUY=590/300 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=0 CL=1 LIVE=1 HBC=1 BOTOFF=10:27 SLOWA=5/600/300 tests/botnights.py 0 1 strict 10:55
+ID|AUTO=0 CL=1 LIVE=1 SLOWA=2 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=1 SLOWA=5 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=1 SLOWA=6 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=1 SLOWA=9 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=1 SLOWA=12 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=1 SLOWA=6/60/30 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=1 SLOWA=6/305/60 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=1 SLOWA=12/305/60 tests/botnights.py 0 1 strict 10:46
+ID|AUTO=0 CL=1 LIVE=1 NOEXIT=1 SLOWA=6/15530/300 tests/botnights.py 0 1 strict 15:12

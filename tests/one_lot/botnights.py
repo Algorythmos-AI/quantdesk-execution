@@ -24,8 +24,40 @@ PROFILES = ("ids", "lossy", "refused", "wrong", "lists", "mix", "flicker", "quie
 
 class R(NetRig):
     first_buy = None  # told of the first purchase asked
+    slowed = 0  # answers that came late (SLOWA)
+    slow_lost = 0  # and those later than the service waits
+    slow_t0 = None
+
+    def build(self, job=False):  # HBC=1: the heartbeats run on the night's clock, not on this computer's
+        if os.environ.get("HBC"):
+            from quantdesk_execution import gateway as g
+            from quantdesk_execution.kill.controller import Heartbeats
+            g.Heartbeats = lambda most: Heartbeats(most, monotonic=lambda: self.clock().timestamp())
+        super().build(job)
+
+    def handed(self, q):
+        """SLOWA=<s>[/<from>/<for>]: every answer of the broker takes so long, from the first purchase on or in that time."""
+        got = self.answer_now(q)
+        if os.environ.get("SLOWA"):
+            z = [float(x) for x in os.environ["SLOWA"].split("/")]
+            if self.slow_t0 is None and getattr(self, "buys_sent", []):
+                self.slow_t0 = self.clock()
+            if self.slow_t0 is not None:
+                a, (f, d) = (self.clock() - self.slow_t0).total_seconds(), z[1:] or (0, 1e9)
+                if f <= a < f + d:
+                    most = (q.extensions.get("timeout") or {}).get("read") or 1e9
+                    self.slowed += 1
+                    self.takes(min(z[0], most))
+                    if z[0] > most:
+                        self.slow_lost += 1
+                        import httpx
+                        raise httpx.ReadTimeout("slow", request=q)
+        return got
 
     def answer(self, q):
+        return self.handed(q)
+
+    def answer_now(self, q):
         if q.method == "POST" and q.content:  # do-not-exercise has no body
             b = json.loads(q.content)
             if b.get("side") == "buy":
@@ -216,10 +248,15 @@ def night(seed, lax, tmp):
         prof, slow, delay, latency, fill_after = "quiet", 0.0, 6, 0.0, 0
         kill, dies, shape = None, None, os.environ.get("SHAPE", "flat")
         turn = float(os.environ.get("TURN", turn))
-    slow = float(os.environ.get("SLOW", slow))  # SLOW=<s>: every answer of the broker takes so long, from the purchase on
     if os.environ.get("BOTOFF"):  # BOTOFF=<HH:MM>: from then on the bot asks for nothing more
         off, stepped = n.at(os.environ["BOTOFF"]), n.bot_step
-        n.bot_step = lambda: None if r.clock() >= off else stepped()
+        
+        def silent():  # nor does it send a heartbeat
+            if r.clock() < off:
+                return stepped()
+            n.next_beat = None
+
+        n.bot_step = silent
     live = bool(int(os.environ.get("LIVE", live)))  # LIVE=0: the trade stream says nothing of our orders
     if os.environ.get("RS"):  # RS=<s after the purchase|any>:<s down>: the order service restarts then, whatever the night
         z, y = os.environ["RS"].split(":")
@@ -624,7 +661,7 @@ def night(seed, lax, tmp):
             if str(x.get("ts"))[11:16] >= os.environ["ROWS"]:
                 print("ROW", json.dumps(x, default=str)[:420])
     return {
-        "src": os.environ.get("SRC_SEEN"), "code": str(Path(quantdesk_execution.__file__).resolve()),
+        "src": os.environ.get("SRC_SEEN"), "slowed": [r.slowed, r.slow_lost], "beats": n.seen.heartbeats, "beat_age": r.gw.hb.age_s("options_clone"), "waits": [len(n.wire.waits), sum(x[3] for x in n.wire.waits), max([x[2] for x in n.wire.waits] or [0])], "code": str(Path(quantdesk_execution.__file__).resolve()),
         "holds": holds + ([[round(hold[0]), round(at() - hold[0]), "to the end"]] if hold[0] is not None else []), "lists": lists, "nos": nos, "urgent": urgent,
         "posts": posts, "buy_posts": getattr(r, "buys_sent", []), "bot_died": bot_died, "auto": AUTO, "died": [str(x)[11:19] for x in n.died_at],
         "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],
