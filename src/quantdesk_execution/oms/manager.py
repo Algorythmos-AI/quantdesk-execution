@@ -109,6 +109,13 @@ LOOK_TURN = dt.timedelta(
     seconds=30
 )  # a trade that waits for its turn to look past the poll's time, and does not ask again
 LOTS_NOT_FREE = "EXIT_LOTS_NOT_FREE"
+# VA-1: a close acts on a view for up to 30 s (gateway.py, SNAPSHOT_MAX_AGE_S). After that, with the list of open orders
+# gone, nobody follows its sell, calls it back or rests the stop. A stop is taken away only on a view younger than the
+# first, and the sell goes out only on one younger than the second.
+STOP_VIEW_S = 12.0
+SELL_VIEW_S = 12.0
+SELL_VIEW_READS = 4  # the reads a close makes between the view and its sell
+HELD_BACK_FOR = dt.timedelta(minutes=2)  # that a close was held back for the view's age counts for its next tries
 LOT_WAITS_KEPT = 20  # how many of its exits a trade's file remembers (`Trade.lot_waits`)
 # F4: the page for a trade file the disk would not take (no space, a read-only volume, an I/O error). A code of its
 # own because no other says it: a failed save used to surface, if at all, as the work it stopped (TRADE_SYNC_FAILED,
@@ -238,6 +245,9 @@ class OMS:
         self._said_gone: set[str] = set()  # stops whose own lookup answered 404: an answer, if not one that decides
         self._part_tried: dict[str, dt.datetime] = {}  # trade -> the last try of `_part_stops`
         self._long_look: dt.datetime | None = None  # the deadline of the poll whose time a trade last looked past
+        # VA-1: the age of the view a close acts on, and how long the slowest of its reads took (the gateway's own)
+        self.view_age: Callable[[], tuple[float, float]] = lambda: (0.0, 0.0)
+        self._aged: dict[str, dt.datetime] = {}  # VA-1: trade -> when its close was last held back for the view's age
         self._look_turns: dict[str, dt.datetime] = {}  # LF-1: trades that wait to do so, first come first, last asked
         sender.past_deadline = self.past_deadline
         sender.clock = lambda: self.now().timestamp()
@@ -2206,6 +2216,19 @@ class OMS:
         """DB-3: the calls from an exit's first check to its sell."""
         return (SELL_CALLS if t.stop_broker_id else 0) + self.second_stop_calls(t)
 
+    def _view_too_old(self, t: Trade, limit_s: float) -> bool:
+        """VA-1: whether the trade's close is held back for the age of the view it acts on, with its note. Not twice
+        while the broker answers: once a newer view than the one it was held back on has come, it goes on at any age.
+        Else a slow broker, or other trades that close first in every poll, would hold it back for good."""
+        age, now, last = self.view_age()[0], self.now(), self._aged.get(t.trade_id)
+        if age <= limit_s:
+            return False
+        if last is not None and last < now - dt.timedelta(seconds=age) and now - last < HELD_BACK_FOR:
+            return False
+        self._aged[t.trade_id] = now
+        self.note(t, "EXIT_DEFERRED_VIEW_AGE")
+        return True
+
     def _exit(
         self,
         t: Trade,
@@ -2243,6 +2266,9 @@ class OMS:
         if t.held <= 0:
             self._closed(t, "stop")
             return True
+        rests = t.stop_broker_id and not self._cancel_asked(t.stop_broker_id)  # one asked away: see it end, put it back
+        if rests and self._view_too_old(t, STOP_VIEW_S):  # VA-1: the sell could outlive the view
+            return False
         if t.sell_blocked:
             at = t.blocked_try_at or t.exit_sent_at  # the last try, or the last refused sell before any
             last = dt.datetime.fromisoformat(at) if at else None
@@ -2373,6 +2399,11 @@ class OMS:
             fresh = self._lots_waited_for(t, fresh, start, had, positions, open_orders)
         if fresh is None:
             return False
+        # VA-1: the cancel and the looks took their time, too
+        if had and self._view_too_old(t, SELL_VIEW_S + SELL_VIEW_READS * self.view_age()[1]):
+            self.protect(t, positions, open_orders)
+            return False
+        self._aged.pop(t.trade_id, None)
         free = fresh.qty_available
         qty = min(qty, t.held, free)
         if qty <= 0:

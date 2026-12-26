@@ -501,6 +501,7 @@ class Gateway:
         self._closing_at: float | None = None  # `_closing_view`: its last orders and positions (monotonic)
         self._closing_asked: float | None = None  # when they were last sent, answered or not
         self._closing_failed = False  # that one got no answer
+        self._view_read_s = 0.0  # VA-1: how long the slowest read of the younger of the two took
         self._view_at: float | None = None  # the last good view of the account (monotonic); `last_view` is its date
         # P-CAL 13: the first reading stamped today that found the market shut since the last one that found it
         # open: (day, its stamp, this host's time when it was read, confirmed by a later reading). An open reading
@@ -541,6 +542,7 @@ class Gateway:
         oms.resolve = self._resolve_page
         oms.page_once = self._page_once
         oms.log = self.log
+        oms.view_age = self._view_age  # VA-1: likewise
         j_on_fail = journal._on_failure
         if j_on_fail is None:
             journal._on_failure = lambda why: self.disarm(DisarmReason.JOURNAL_FAILURE)
@@ -1492,6 +1494,7 @@ class Gateway:
             if e.args[:1] == ("RATE_BUDGET",):
                 self._closing_view()
             return None
+        read_s = max(s for _, s in self._view_reads[-3:])
         positions_at = self.now()  # T3x: the positions read has just come back; the clock read below may take long
         clock = None
         if self._clock_at is None or not 0 <= self.monotonic() - self._clock_at < CLOCK_EVERY_S:
@@ -1519,6 +1522,7 @@ class Gateway:
             except ClockError:
                 self.disarm(DisarmReason.CLOCK_SKEW)
         self.last_view, self._view_at = self.now(), self.monotonic()
+        self._view_read_s = read_s
         self.last_account = account
         return account
 
@@ -1552,7 +1556,13 @@ class Gateway:
         self._positions_at = self.now()
         self.trade_watch.orders(open_orders)  # QP: as in `_view`
         self.oms.s.snapshot(open_orders)
-        self._closing_at = self.monotonic()
+        self._closing_at, self._view_read_s = self.monotonic(), self._view_reads[-1][1] / 2
+
+    def _view_age(self) -> tuple[float, float]:
+        """VA-1: the seconds since the orders and positions held were read whole, for a close or for the account, and
+        how long the slowest of those reads took."""
+        at = [x for x in (self._view_at, self._closing_at) if x is not None]
+        return (self.monotonic() - max(at) if at else 0.0), self._view_read_s  # with none nothing closes: `_may_close`
 
     def _may_close(self) -> bool:
         """Whether the orders and positions held are recent enough for the stops, the exits and the kills."""
