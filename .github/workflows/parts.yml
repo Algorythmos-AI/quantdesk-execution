@@ -1,0 +1,32 @@
+name: suite-in-parts
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  part:
+    name: part ${{ matrix.k }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        k: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - name: Install
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
+          uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
+          uv pip install --python .venv/bin/python --no-deps -e .
+      - name: Run
+        run: |
+          git checkout -q HEAD~1 -- .github
+          ls -S $(git ls-files 'tests/**/test_*.py' 'tests/test_*.py' | sort -u) | awk -v k=${{ matrix.k }} '{r=(NR-1)%32; if (r>15) r=31-r; if (r==k) print}' > files.txt
+          wc -l files.txt
+          .venv/bin/python -m pytest -q -rfE --tb=short -p no:cacheprovider $(cat files.txt)
