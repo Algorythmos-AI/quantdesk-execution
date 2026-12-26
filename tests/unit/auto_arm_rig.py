@@ -132,3 +132,11 @@ def later(r: Rig, s: float) -> None:
 
 def arms(r: Rig) -> int:
     return sum(1 for x in r.journal.records() if x.get("type") == "arm")
+
+
+def lift(data: Path, text: str = "off\n") -> Path:
+    """The owner takes the one-entry cap off: his file, in his own policy folder (read-only to the service)."""
+    p = data / "policy" / "auto-arm-cap"
+    p.parent.mkdir(exist_ok=True)
+    p.write_text(text)
+    return p

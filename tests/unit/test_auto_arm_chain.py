@@ -17,6 +17,7 @@ from quantdesk_core.kill import KillFiles
 from quantdesk_execution import auto_arm
 from quantdesk_execution.auto_arm import first_night, marker, night
 from quantdesk_execution.reconcile import eod
+from unit.auto_arm_rig import lift
 from unit.auto_arm_world import ENGINES, SHA, T, World
 
 
@@ -492,7 +493,13 @@ def test_chain_first_night_one_contract(tmp_path: Path) -> None:
     rec = w.taken_and_confirmed()
     assert [w.chain.cap_qty(rec, q) for q in (1, 2, 10)] == [1, 1, 1]
     first_night.write(w.data, "passed", w.t - dt.timedelta(days=1))
-    assert w.chain.cap_qty(rec, 10) == 10
+    lift(w.data)
+    assert w.chain.cap_qty(rec, 10) == 1  # never in the middle of a night: the next arming's
+    (tmp_path / "next").mkdir()
+    w = World(tmp_path / "next")
+    first_night.write(w.data, "passed", w.t - dt.timedelta(days=1))
+    lift(w.data)
+    assert w.chain.cap_qty(w.taken_and_confirmed(), 10) == 10
 
 
 def test_chain_a_first_night_passed_today_still_holds_its_limits_for_the_whole_day(tmp_path: Path) -> None:
@@ -554,8 +561,9 @@ def test_chain_first_night_a_record_of_a_later_day_does_not_free_the_entry(tmp_p
     assert w.chain.entry_codes(None) == ["AUTO_FIRST_NIGHT_ONE_ENTRY"]
 
 
-def test_chain_after_a_passed_first_night_there_is_no_one_entry_limit(tmp_path: Path) -> None:
+def test_chain_after_a_passed_first_night_and_the_owners_word_there_is_no_one_entry_limit(tmp_path: Path) -> None:
     w = World(tmp_path)
+    lift(w.data)
     first_night.write(w.data, "passed", w.t - dt.timedelta(days=1))
     rec = w.taken_and_confirmed()
     w.trade_file()

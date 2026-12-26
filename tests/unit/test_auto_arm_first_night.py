@@ -13,6 +13,7 @@ from quantdesk_core.clock import ET
 from quantdesk_core.ids import canonical_json, intent_id
 
 from quantdesk_execution.auto_arm import first_night
+from unit.auto_arm_rig import lift
 
 DAY = dt.date(2026, 12, 1)
 T = dt.datetime(2026, 12, 1, 16, 45, tzinfo=ET)
@@ -150,6 +151,8 @@ def test_first_night_quantity_is_one_at_most() -> None:
 def test_first_night_the_limits_hold_until_the_day_after_the_night_that_passed(
     tmp_path: Path, doc: dict[str, object], capped: bool
 ) -> None:
+    """With the owner's word given: it lifts nothing that these hold."""
+    lift(tmp_path)
     (tmp_path / first_night.FILE).write_text(json.dumps({**doc, "ts": "2026-11-01T00:00:00+00:00"}))
     assert first_night.capped(tmp_path, dt.date(2026, 12, 1)) is capped
 
@@ -159,5 +162,6 @@ def test_first_night_no_file_holds_the_limits(tmp_path: Path) -> None:
 
 
 def test_first_night_passed_is_dated_by_the_night_it_was(tmp_path: Path) -> None:
+    lift(tmp_path)
     first_night.write(tmp_path, "passed", dt.datetime(2026, 12, 2, 0, 30, tzinfo=dt.UTC))  # 19:30 New York on the 1st
     assert first_night.capped(tmp_path, dt.date(2026, 12, 1)) and not first_night.capped(tmp_path, dt.date(2026, 12, 2))

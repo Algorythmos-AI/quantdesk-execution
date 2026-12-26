@@ -1870,6 +1870,8 @@ The chain is `quantdesk_execution.auto_arm`; each module has its own tests and e
 - `test_auto_arm_figures.py`: the take against the standing yes itself (`granted`, `grant_figures`)
 - `test_auto_arm_confirm.py`: the dated confirmation (schema, date, before 09:59 New York, the figures hash)
 - `test_auto_arm_first_night.py`: the first-night state and the count of the day's entries from the trade files
+- `test_auto_arm_cap.py`: one entry a night, also after a clean first night: every automatic night until the owner's own file
+  takes it off, from the next arming on; any doubt about that file leaves it on
 - `test_auto_arm_take.py`: the take (once a day, the one environment, no kill since the issue, final on any refusal,
   never after a restart) and its report
 - `test_auto_arm_chain.py`: between the take and the close (confirm lock, the 09:59 drop, kill, latch and reconcile
