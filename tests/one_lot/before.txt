@@ -1,0 +1,36 @@
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15478/60/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15478/60/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15478/60/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15475/60/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15475/60/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15475/60/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15460/60/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15460/60/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15460/60/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15410/120/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15410/120/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15410/120/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15528/10/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15528/10/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15528/10/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15220/300/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15220/300/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 OWNROW=15220/300/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19378/60/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19378/60/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19378/60/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19375/60/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19375/60/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19375/60/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19360/60/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19360/60/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19360/60/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19310/120/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19310/120/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19310/120/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19428/10/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19428/10/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19428/10/nosym tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19120/300/qty0 tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19120/300/qty0+ tests/botnights.py 0 1 strict 16:06
+ID|CL=1 NOEXIT=1 EOD=1 EXP=2026-12-04 OWNROW=19120/300/nosym tests/botnights.py 0 1 strict 16:06
