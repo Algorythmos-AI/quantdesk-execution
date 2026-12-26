@@ -27989,6 +27989,27 @@ AG = "unit/test_account_unreadable.py"
 BREAKS += [
     b(
         "FV-1",
+        "unit/test_database_lost_unread_stop.py::test_fv1_after_the_return_no_trade_stays_bare_while_only_the_account_is_unread",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        "unit/test_joined_dead_read.py::test_joined_a_purchase_filled_while_the_account_alone_is_dead_has_its_stop_and_rings_nothing[stream_up-40]",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
+        "unit/test_engine_state_positions_read_at.py::test_fv1_with_the_account_alone_unread_the_time_is_that_of_the_last_closing_read",
+        "gateway.py",
+        "a view that failed is not read again for the closes",
+        ("elif self.b.account_verified:  # FV-1", "elif False:  # FV-1"),
+    ),
+    b(
+        "FV-1",
         f"{AG}::test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[503]",
         "gateway.py",
         "a view that failed is not read again for the closes",
