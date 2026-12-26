@@ -19007,9 +19007,23 @@ BREAKS += [
         "oms/manager.py",
         "a lot told and not booked yet is no lot held",
         (
-            "            t.held > 0 or ((e := legs.get(t.entry_cid)) is not None and e.filled_qty > t.filled_qty)\n",
-            "            t.held > 0\n",
+            '            or t.state == "entering"\n            or ((e := legs.get(t.entry_cid)) is not None and e.filled_qty > t.filled_qty)\n',
+            "",
         ),
+    ),
+    b(
+        "FP-2",
+        "unit/test_entry_price_shown.py::test_fp2_no_price_is_read_while_an_entry_can_fill_and_it_is_once_the_entry_has_ended[its time]",
+        "oms/manager.py",
+        "a price is read while an entry can fill",
+        ('            or t.state == "entering"\n', ""),
+    ),
+    b(
+        "FP-2",
+        "unit/test_entry_price_shown.py::test_fp2_no_price_is_read_while_an_entry_can_fill_and_it_is_once_the_entry_has_ended[never arrived]",
+        "oms/manager.py",
+        "an entry the broker never had keeps a price from being asked for",
+        ('            or t.state == "entering"\n', '            or t.state in ("entering", "absent")\n'),
     ),
     b(
         "FP-2",

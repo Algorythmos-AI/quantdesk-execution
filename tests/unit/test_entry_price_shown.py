@@ -195,6 +195,52 @@ def test_fp2_a_lot_told_and_not_booked_yet_is_held_too(tmp_path: Path) -> None:
     assert second.held == 0 and r.b.held_qty(OTHER) == 1 and seen == []
 
 
+@pytest.mark.parametrize("ends", ["its time", "refused", "canceled", "never arrived", "filled"])
+def test_fp2_no_price_is_read_while_an_entry_can_fill_and_it_is_once_the_entry_has_ended(
+    tmp_path: Path, ends: str
+) -> None:
+    """A read without an answer takes 13 s, and an entry that fills meanwhile has no stop until the poll after it."""
+    r, net = _rig(tmp_path)
+    first = _buy(r)
+    _filled(r, first.entry_cid)
+    polls(r, 4, every=2.0)
+    assert _status(r, first) == 2.0 and first.held == 1  # the row gave it, its order still has not told it
+    r.b.fill(first.stop_broker_id, "1.45")
+    _tell(r, first.stop_broker_id)
+    seen = _price_reads(r, net)
+    polls(r, 70, every=2.0)
+    assert first.state == "closed" and seen
+    r.quotes.set(OTHER, "1.98", "2.00")
+
+    def refuse(req: OrderRequest) -> None:
+        if ends == "refused" and req.side == "buy":
+            raise BrokerRejected(403, "insufficient buying power")
+
+    r.b.on_place.append(refuse)
+    r.b.fail_next_place = "never_arrived" if ends == "never arrived" else None
+    doc = r.intent(
+        engine=ENGINE, symbol="DEF", option=True, occ=OTHER, qty=1, limit=2.0, stop=1.5, max_loss=600, ttl=90
+    )
+    res = r.submit(doc)
+    assert ends in ("refused", "never arrived") or res.status == "accepted", res.codes
+    second = r.trade(doc)
+    if second.state == "entering":
+        seen.clear()
+        polls(r, 40, every=2.0)
+        assert seen == []
+    if ends == "canceled":
+        r.b.rec(second.entry_cid).status = "canceled"
+    elif ends == "filled":
+        r.b.fill(second.entry_cid, "2.00")
+        polls(r, 2, every=2.0)
+        assert second.held == 1 and len(r.b.resting_stops(OTHER)) == 1 and seen == []
+        r.b.fill(second.stop_broker_id, "1.45")
+    r.b.rec(first.entry_cid).avg = Decimal("2.00")
+    seen.clear()
+    polls(r, 180, every=2.0)  # refused or never arrived: known after three minutes
+    assert not second.held and seen and r.oms.s.ob.legs[first.entry_cid].avg_price == Decimal("2.00")
+
+
 def test_fp2_a_price_the_stream_tells_while_a_lot_is_held_is_booked(tmp_path: Path) -> None:
     r, net = _rig(tmp_path)
     first, second = _buy(r), _buy(r, occ=OTHER, symbol="DEF")

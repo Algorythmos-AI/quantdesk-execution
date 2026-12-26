@@ -3121,6 +3121,7 @@ unit/test_entry_price_shown.py. The tests of LO-19 (unit/test_fill_without_price
 - `test_fp2_the_price_of_an_earlier_sale_waits_until_nothing_is_held_and_is_then_booked`
 - `test_fp2_the_price_of_the_stop_the_broker_made_waits_like_the_others`
 - `test_fp2_a_lot_told_and_not_booked_yet_is_held_too`
+- `test_fp2_no_price_is_read_while_an_entry_can_fill_and_it_is_once_the_entry_has_ended`
 - `test_fp2_a_price_the_stream_tells_while_a_lot_is_held_is_booked`
 - `test_fp2_the_engine_has_its_entry_price_at_the_poll_that_books_the_fill`
 - `test_fp2_a_row_that_is_not_exactly_this_trades_gives_no_price`
