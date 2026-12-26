@@ -76,7 +76,7 @@ BREAKS: list[Break] = [
         f"{C}::test_c1_the_history_search_resolves_an_order_the_lookup_still_misses",
         "outbox/resolver.py",
         "no order-history search",
-        ("        if self._search_history(leg):", "        if False:"),
+        ("if self._search_history(leg) or leg.cid", "if leg.cid"),
     ),
     b(
         "C1",
@@ -13348,7 +13348,7 @@ BREAKS += [
         "oms/manager.py",
         "lots left without a stop while neither read tells the sell's end are not paged",
         (
-            "(rows is not None and not shown) or self._list_misses >= 2 or",
+            "(rows is not None and shown is False) or self._list_misses >= 2 or",
             "",
         ),
     ),
@@ -27114,8 +27114,8 @@ BREAKS += [
         "oms/manager.py",
         "a row without an end counts as the end of the purchase",
         (
-            "return rows is not None and self.s.from_list(leg, rows) and leg.terminal",
-            "return rows is not None and self.s.from_list(leg, rows)",
+            "return rows is not None and bool(self.s.from_list(leg, rows)) and leg.terminal",
+            "return rows is not None and bool(self.s.from_list(leg, rows))",
         ),
     ),
     b(
@@ -27723,8 +27723,8 @@ BREAKS += [
         "oms/sender.py",
         "the trade's own look in the list takes such a row",
         (
-            "                if not o.says_filled:\n                    return False\n                self._seen",
-            "                self._seen",
+            "                if o.says_filled:\n                    self._seen",
+            "                if True:\n                    self._seen",
         ),
     ),
     b(
@@ -27739,12 +27739,42 @@ BREAKS += [
     ),
     b(
         "LO-22",
+        f"{LR}::test_lo22_of_two_rows_of_one_order_the_one_that_says_what_filled_is_taken[False]",
+        "oms/sender.py",
+        "the first of two rows of one order ends the look",
+        (
+            "                shown = None\n",
+            "                return None\n",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_a_sell_whose_row_does_not_say_what_filled_is_not_paged_as_one_the_list_does_not_show",
+        "oms/sender.py",
+        "such a row counts as an order that the list does not show",
+        (
+            "                shown = None\n",
+            "                shown = False\n",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_a_sell_whose_row_does_not_say_what_filled_is_not_paged_as_one_the_list_does_not_show",
+        "oms/manager.py",
+        "such a row is never counted, and nobody is told",
+        (
+            "        if shown is not False:",
+            "        if shown:",
+        ),
+    ),
+    b(
+        "LO-22",
         f"{LR}::test_lo22_such_a_row_answers_for_the_others_and_not_for_its_order[filled missing]",
         "outbox/resolver.py",
         "the history takes such a row",
         (
-            "                if not o.says_filled:\n                    return None\n",
-            "",
+            "                if o.says_filled:\n                    self._untold",
+            "                if True:\n                    self._untold",
         ),
     ),
     b(
@@ -27753,8 +27783,28 @@ BREAKS += [
         "outbox/resolver.py",
         "such a row means that the broker never had the order",
         (
-            "                if not o.says_filled:\n                    return None\n",
-            "                if not o.says_filled:\n                    return False\n",
+            "        return None if leg.cid in self._untold else False",
+            "        return False",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_a_send_with_no_answer_whose_row_does_not_say_what_filled_never_counts_as_not_there[buy limit]",
+        "outbox/resolver.py",
+        "an order whose row does not say what filled ends as never arrived",
+        (
+            "self._search_history(leg) or leg.cid in self._untold:",
+            "self._search_history(leg):",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_of_two_rows_of_one_order_the_one_that_says_what_filled_is_taken[False]",
+        "outbox/resolver.py",
+        "the first of two rows of one order ends the look in the history",
+        (
+            "                self._untold.add(leg.cid)\n",
+            "                self._untold.add(leg.cid)\n                return None\n",
         ),
     ),
     b(
@@ -27765,6 +27815,16 @@ BREAKS += [
         (
             "                if not all(o.says_filled for _, _, o in lost):\n                    return False",
             "                if False:\n                    return False",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_of_two_rows_of_a_lost_sell_the_one_that_says_what_filled_is_taken[True]",
+        "oms/manager.py",
+        "a second row of a lost sell that does not say what filled keeps the list unread",
+        (
+            "x[2].says_filled or x[2].client_order_id not in told",
+            "True",
         ),
     ),
 ]

@@ -372,6 +372,8 @@ class OMS:
             try:
                 orders = self.s.b.orders_since(dt.datetime.combine(day, dt.time(), ET))
                 lost = lost_orders(orders, {i: t.symbol for i, t in mine.items()}, self._known())
+                told = {o.client_order_id for _, _, o in lost if o.says_filled}
+                lost = [x for x in lost if x[2].says_filled or x[2].client_order_id not in told]
                 if not all(o.says_filled for _, _, o in lost):
                     return False  # taken back as it is, a sell that filled would have sold nothing (LO-22)
                 for trade_id, kind, o in lost:
@@ -1328,20 +1330,21 @@ class OMS:
         if self._polls_unanswered(leg.cid) < 2:
             return False
         rows = self._entry_list(leg)
-        shown = rows is not None and self.s.from_list(leg, rows)
+        shown = False if rows is None else self.s.from_list(leg, rows)
         if leg.terminal:
             self._told.add(leg.cid)
             self._read_again[leg.cid] = self.s.resolver.steady() + READ_AGAIN
             return True
-        if shown:  # one such read may only be behind the open orders
+        if shown is not False:  # one such read may only be behind the open orders, or not say what filled (LO-22)
             self._no_end[leg.cid] = self._no_end.get(leg.cid, 0) + 1
+        if shown:
             self._gone_views.pop(leg.cid, None)  # it says the order works: the views that show it gone count anew
         covered = sum(o.remaining for o in self.stops_resting(t, self._orders))
         if covered < t.held and (
-            (rows is not None and not shown) or self._list_misses >= 2 or self._no_end.get(leg.cid, 0) >= 2
+            (rows is not None and shown is False) or self._list_misses >= 2 or self._no_end.get(leg.cid, 0) >= 2
         ):
             self._no_stop(t)
-        return shown
+        return bool(shown)
 
     def _entry_list(self, asked: Leg) -> list[BrokerOrder] | None:
         """The order list for `asked` and every other such order: read at most once a round, and not again for 5, 10,
@@ -1575,7 +1578,7 @@ class OMS:
         if not t.option or self._polls_unanswered(f"{t.trade_id} rest") < 2:
             return False
         rows = self._entry_list(leg)
-        return rows is not None and self.s.from_list(leg, rows) and leg.terminal
+        return rows is not None and bool(self.s.from_list(leg, rows)) and leg.terminal
 
     def _h1_timer(self, t: Trade) -> None:
         started = dt.datetime.fromisoformat(t.h1_started_at)

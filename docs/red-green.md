@@ -2012,6 +2012,12 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | LO-22 | `test_lo22_a_row_without_a_status_still_says_what_filled` | a row without a status says nothing either, and the lot waits longer for its stop (`broker/alpaca.py`) | yes | yes |
 | LO-22 | `test_lo22_a_buy_whose_row_does_not_say_what_filled_is_not_forgotten[end-2.0-32.0-half-filled null]` | the trade's own look in the list takes such a row (`oms/sender.py`) | yes | yes |
 | LO-22 | `test_lo22_an_older_row_that_does_not_say_what_filled_hides_no_other_order[filled missing-False]` | one such row and the list says nothing about any order (`oms/sender.py`) | yes | yes |
+| LO-22 | `test_lo22_of_two_rows_of_one_order_the_one_that_says_what_filled_is_taken[False]` | the first of two rows of one order ends the look (`oms/sender.py`) | yes | yes |
+| LO-22 | `test_lo22_a_sell_whose_row_does_not_say_what_filled_is_not_paged_as_one_the_list_does_not_show` | such a row counts as an order that the list does not show (`oms/sender.py`) | yes | yes |
+| LO-22 | `test_lo22_a_sell_whose_row_does_not_say_what_filled_is_not_paged_as_one_the_list_does_not_show` | such a row is never counted, and nobody is told (`oms/manager.py`) | yes | yes |
 | LO-22 | `test_lo22_such_a_row_answers_for_the_others_and_not_for_its_order[filled missing]` | the history takes such a row (`outbox/resolver.py`) | yes | yes |
 | LO-22 | `test_lo22_such_a_row_answers_for_the_others_and_not_for_its_order[filled null]` | such a row means that the broker never had the order (`outbox/resolver.py`) | yes | yes |
+| LO-22 | `test_lo22_a_send_with_no_answer_whose_row_does_not_say_what_filled_never_counts_as_not_there[buy limit]` | an order whose row does not say what filled ends as never arrived (`outbox/resolver.py`) | yes | yes |
+| LO-22 | `test_lo22_of_two_rows_of_one_order_the_one_that_says_what_filled_is_taken[False]` | the first of two rows of one order ends the look in the history (`outbox/resolver.py`) | yes | yes |
 | LO-22 | `test_lo22_a_lost_sell_whose_row_does_not_say_what_filled_is_not_sold_again[filled missing]` | a lost sell is taken back as unfilled and its lots are sold again (`oms/manager.py`) | yes | yes |
+| LO-22 | `test_lo22_of_two_rows_of_a_lost_sell_the_one_that_says_what_filled_is_taken[True]` | a second row of a lost sell that does not say what filled keeps the list unread (`oms/manager.py`) | yes | yes |

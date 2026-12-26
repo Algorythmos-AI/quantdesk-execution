@@ -18,6 +18,7 @@ from doubles.night import slow_broker
 from doubles.real_reads import RealReads
 from doubles.rig import OCC
 from quantdesk_execution.broker.alpaca import parse_order
+from quantdesk_execution.outbox.machine import S
 from quantdesk_execution.outbox.resolver import Resolver
 from unit.test_answer_wrong_shape import _start
 from unit.test_exit_saves_unwritten import LOTS, SYM, opened, polls, sold
@@ -201,6 +202,7 @@ def test_lo22_a_lost_sell_whose_row_does_not_say_what_filled_is_not_sold_again(
         r.submit(dict(doc))
         polls(r, 1)
     assert sold(r) == LOTS and set(r.b.orders) == orders and UNREAD in r.pages
+    assert r.oms._list_due == {t.trade_id}  # it is asked about again, not "not there"
     net.change = lambda read, _key, body: body
     for _ in range(20):
         polls(r, 1)
@@ -222,6 +224,118 @@ def test_lo22_such_a_row_answers_for_the_others_and_not_for_its_order(tmp_path: 
     assert len(rows) == 2 and not r.sender.from_list(entry, rows) and r.sender.from_list(stop, rows)
     n.spoil = lambda read, body: body
     assert look(entry) and r.sender.from_list(entry, r.b.orders_since(r.clock() - dt.timedelta(hours=1)))
+
+
+# ---- "it says nothing" is not "it is not there" ----------------------------------------------------------------------
+@pytest.mark.parametrize("kind", ["buy limit", "sell limit", "sell stop"])
+def test_lo22_a_send_with_no_answer_whose_row_does_not_say_what_filled_never_counts_as_not_there(
+    tmp_path: Path, kind: str
+) -> None:
+    """The send gets no answer, the lookups say 404 and the open orders leave it out for five minutes, and the order list
+    shows it without `filled_qty`. The order is there: called absent, a sell that filled is sold a second time, and a stop
+    that rests gets a second one beside it."""
+    n = Night(tmp_path)
+    if kind == "sell limit":
+        n.enter()
+    n.run(10)
+    hits: list[str] = []
+    till = n.at + 300
+
+    def spoil(read: str, body: Any) -> Any:
+        def ours(o: Any) -> bool:
+            return bool(o) and f"{o['side']} {o['type']}" == kind
+
+        if n.at >= till or not any(ours(o) for o in (body if isinstance(body, list) else [body])):
+            return body
+        hits.append(read)
+        if read == "open":
+            return [o for o in body if not ours(o)]
+        return _rows("filled missing", body, ours) if read == "list" else None
+
+    n.spoil, n.net.kind, n.net.shape = spoil, kind, lambda body: []
+    if kind == "sell limit":
+        n.r.kill(3)
+    else:
+        n.enter()
+    states = set()
+    while n.at < till:
+        n.run(n.at + 2)
+        states |= {x.state for x in n.r.sender.ob.legs.values()}
+    assert hits.count("cid") >= 3 and hits.count("list") >= 3 and n.net.spoilt == 1
+    assert S.ABSENT not in states and n.over == 0
+    n.run(till + 90)  # a lot that was held so long without a stop is closed at once: sold, and once
+    assert (n.t.held, n.r.b.held_qty(OCC), n.sold(), n.over) == (0, 0, 1, 0)
+
+
+def test_lo22_a_sell_whose_row_does_not_say_what_filled_is_not_paged_as_one_the_list_does_not_show(
+    tmp_path: Path,
+) -> None:
+    """One look at such a row is no reason to say that the lots have no known stop. The second is, as for a row that
+    shows no end."""
+    n = Night(tmp_path)
+    n.enter()
+    n.run(10)
+    looks: list[float] = []
+
+    def sell(o: dict[str, Any]) -> bool:
+        return bool(o["side"] == "sell" and o["type"] == "limit")
+
+    def spoil(read: str, body: Any) -> Any:
+        if read != "list" or not any(sell(o) for o in body):
+            return body
+        looks.append(n.at)
+        return _rows("filled missing", body, sell)
+
+    n.spoil = spoil
+    n.net.dead = lambda read, key: (
+        read in ("id", "cid") and any(x.type == "limit" and x.side == "sell" for x in n.r.b.orders.values())
+    )
+    n.close("kill")
+    while not looks and n.at < 60:
+        n.run(n.at + 2)
+    assert len(looks) == 1 and not [p for p in n.r.pages if p.startswith("NO_")]
+    while len(looks) < 2 and n.at < 90:
+        n.run(n.at + 2)
+    assert len(looks) == 2 and [p for p in n.r.pages if p.startswith("NO_")]
+
+
+@pytest.mark.parametrize("whole_first", [True, False])
+def test_lo22_of_two_rows_of_one_order_the_one_that_says_what_filled_is_taken(
+    tmp_path: Path, whole_first: bool
+) -> None:
+    n = Night(tmp_path)
+    n.spoil = lambda read, body: _twice(body, whole_first) if read == "list" else body
+    n.enter()
+    n.run(4)
+    r = n.r
+    entry = r.sender.ob.legs[n.t.entry_cid]
+    rows = r.b.orders_since(r.clock() - dt.timedelta(hours=1))
+    assert len(rows) == 4 and r.sender.from_list(entry, rows)
+    assert Resolver(r.b, r.sender.ob)._search_history(entry) is True
+
+
+def _twice(body: Any, whole_first: bool) -> list[Any]:
+    pairs = [[o, HALF["filled missing"](o)] for o in body]
+    return [x for pair in pairs for x in (pair if whole_first else pair[::-1])]
+
+
+@pytest.mark.parametrize("whole_first", [True, False])
+def test_lo22_of_two_rows_of_a_lost_sell_the_one_that_says_what_filled_is_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, whole_first: bool
+) -> None:
+    r, _, disk = opened(tmp_path, monkeypatch)
+    _full_disk_exit(r, disk)
+    (first,) = r.b.working(SYM)
+    r.b.fill(first.id, "19.98")
+    _more_lots(r)
+    net, orders = RealReads(r), set(r.b.orders)
+    net.change = lambda read, _key, body: _twice(body, whole_first) if read == "list" else body
+    t = _restarted(r, disk)
+    r.kill(3)
+    for _ in range(10):
+        polls(r, 1)
+    assert sold(r) == LOTS and set(r.b.orders) == orders and UNREAD not in r.pages
+    assert t.state == "closed" and t.exit_cids == [first.cid]
 
 
 @pytest.mark.parametrize(

@@ -52,6 +52,7 @@ class Resolver:
         self._pended: dict[str, dt.datetime] = {}  # steady: its first 404
         self._ahead: set[str] = set()  # sent, by its own record, later than the clock said when it was looked up
         self._unread: dict[str, tuple[int, dt.datetime]] = {}  # history looks that failed in a row, and the next one
+        self._untold: set[str] = set()  # the history shows it and does not say what filled: there, so never ABSENT
 
     def steady(self) -> dt.datetime:
         """The clock, except that it never goes back: set back, it goes on from where it was. What is waited out here is
@@ -95,7 +96,7 @@ class Resolver:
                 self.ob.unknown(leg)
             self.ob.pending(leg)
         self._pended.setdefault(leg.cid, self.steady())
-        if self._search_history(leg):
+        if self._search_history(leg) or leg.cid in self._untold:
             return leg.state
         since = leg.pending_since or leg.sent_at
         window = PROTECT_WINDOW if leg.kind == "protect" else WINDOW
@@ -158,13 +159,15 @@ class Resolver:
             found = self.b.orders_since(self.history_from(leg))
         except (TransportError, BrokerRejected):
             return None
+        self._untold.discard(leg.cid)
         for o in found:
             if o.client_order_id == leg.cid and leg.request.same_terms(o):
-                if not o.says_filled:
-                    return None
-                self.ob.evidence(leg.cid, o, "HISTORY")
-                return True
-        return False
+                if o.says_filled:
+                    self._untold.discard(leg.cid)
+                    self.ob.evidence(leg.cid, o, "HISTORY")
+                    return True
+                self._untold.add(leg.cid)
+        return None if leg.cid in self._untold else False
 
     def due(self, leg: Leg) -> bool:
         """Lookups back off per leg (2, 4, 8 ... s, at most one a minute; ABSENT legs once a minute) and are capped

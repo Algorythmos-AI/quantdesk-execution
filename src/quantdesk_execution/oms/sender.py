@@ -351,16 +351,18 @@ class Sender:
             self.answered(self.ob.by_broker_id.get(o.id, ""))
         return o
 
-    def from_list(self, leg: Leg, orders: list[BrokerOrder]) -> bool:
+    def from_list(self, leg: Leg, orders: list[BrokerOrder]) -> bool | None:
         """The broker's own row for this leg in its order list, applied as the answer to a lookup would be. Ours only
-        by our own order id with the same terms. One that does not say what filled says nothing about it (LO-22)."""
+        by our own order id with the same terms. False: it is not there. None: its row does not say what filled, which
+        says nothing about it (LO-22)."""
+        shown: bool | None = False
         for o in orders:
             if o.id and leg.request.same_terms(o):  # our own order id is one of the terms
-                if not o.says_filled:
-                    return False
-                self._seen(o, leg.cid, "HISTORY")
-                return True
-        return False
+                if o.says_filled:
+                    self._seen(o, leg.cid, "HISTORY")
+                    return True
+                shown = None
+        return shown
 
     def _seen(self, o: BrokerOrder, cid: str | None, source: str) -> None:
         if statuses.is_terminal(o.status):

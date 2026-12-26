@@ -2647,6 +2647,10 @@ unit/test_list_row_half_told.py, a row of the order list does not say what its o
 - `test_lo22_a_row_without_a_status_still_says_what_filled`
 - `test_lo22_a_lost_sell_whose_row_does_not_say_what_filled_is_not_sold_again`
 - `test_lo22_such_a_row_answers_for_the_others_and_not_for_its_order`
+- `test_lo22_a_send_with_no_answer_whose_row_does_not_say_what_filled_never_counts_as_not_there`
+- `test_lo22_a_sell_whose_row_does_not_say_what_filled_is_not_paged_as_one_the_list_does_not_show`
+- `test_lo22_of_two_rows_of_one_order_the_one_that_says_what_filled_is_taken`
+- `test_lo22_of_two_rows_of_a_lost_sell_the_one_that_says_what_filled_is_taken`
 - `test_lo22_an_order_says_whether_it_told_what_filled`
 
 unit/test_stream_half_told.py, a message of the trade stream does not say its order's status, its lots or what filled (LO-22):

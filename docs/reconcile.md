@@ -307,17 +307,33 @@ The open orders do not ask for these fields, and the trade stream asks for three
 ## A row of the order list with `filled_qty` missing
 
 An order that cannot be looked up is looked for in the order list (V3-6). A row of ours there that does not say
-`filled_qty` (missing, null, no number, or below 0) says nothing about its own order (LO-22): read as it was, a buy that had
-filled was "filled, 0 lots", the trade was given up, and its lot was held with no stop for good. The row says nothing
-about the others either, so the list stays read for them: an old row of this kind that stays all night hides no sell's end.
-After a restart, a lost order whose row is like this is not taken back: the list counts as not read
-(`ORDER_LIST_UNREADABLE`) until the row is whole, because a sell that filled would be taken back as one that sold nothing.
-A row without a status or without another field is taken as it was.
+`filled_qty` (missing, null, no number, or below 0) says nothing about what its own order did (LO-22): read as it was, a buy
+that had filled was "filled, 0 lots", the trade was given up, and its lot was held with no stop for good. The row says
+nothing about the others either, so the list stays read for them: an old row of this kind that stays all night hides no
+sell's end. A row without a status or without another field is taken as it was. Of two rows of one order, one whole and one
+of this kind, the whole one is taken, in either order.
+
+"Says nothing" is not "it is not there":
+
+- A send without an answer whose order the list shows in this way is never called ABSENT, however many lookups by our own
+  id say 404. Its lots are not sold a second time.
+  The cost, a named limit: an order that had really ended without a fill (a buy cancelled at its time, a stop the broker
+  refused later) is not known to have ended either while its row and its lookups are like this. A trade whose buy did not
+  fill stays `entering` and is paged though nothing is held; a stop of this kind keeps the next stop and the sells of its
+  trade back. A stop that rests and that the open orders leave out too goes on resting, and its trade is disarmed and closed
+  once the answers are whole.
+- A sell that the list shows in this way does not count as one it does not show. `NO_KNOWN_STOP` or
+  `NO_STOP_ORDER_UNKNOWN` is paged from the second look on, as for a row that shows no end.
+- After a restart, a lost order whose row is like this is not taken back, because a sell that filled would be taken back as
+  one that sold nothing. The list counts as not read (`ORDER_LIST_UNREADABLE`) and is asked for again until the row is whole.
+  Until then every trade of the process before is held, as with a list that cannot be read.
 
 A named limit: while every answer and every row leaves `filled_qty` out from the buy on, and the stream does not tell the
 fill, nobody knows that the buy filled. The trade stays `entering`, the lot has no stop, and neither kill 3 nor the session's
-end sells it. `UNKNOWN_POSITION`, `DISARMED_RECONCILE_MISMATCH` and `NO_KNOWN_STOP` are paged. The first whole answer ends
-it.
+end sells it. In the runs of one contract `UNKNOWN_POSITION` and `DISARMED_RECONCILE_MISMATCH` were paged 7 s after the
+entry and `NO_KNOWN_STOP` after 63 to 65 s. The first whole answer ends it: it was read up to 21 s after the broker was whole
+again. After a fault of 10 or 30 s the stop then went out in the same poll; after 60 s or more the lot had been without a
+stop for too long and was sold, 3 to 5 s after that answer (`PROTECT_FAILED_CLOSING`, `LATCH_UNPROTECTED`).
 
 ## When the broker cannot be read (D5, E8)
 
