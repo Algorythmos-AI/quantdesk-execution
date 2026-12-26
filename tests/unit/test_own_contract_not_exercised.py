@@ -203,3 +203,68 @@ def test_dne1_the_instruction_holds_no_close_back(
         r.kill(3, ENGINE)
     polls(r, 6, every=2.0)
     assert r.b.held_qty(OCC) == 0 and len(our_sells(r)) == len(before) + 1
+
+
+def test_dne1_the_pause_after_a_refusal_runs_on_the_monotonic_clock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A wall clock set back or forward neither lengthens nor ends it."""
+    r, _, w = held(tmp_path)
+    at(r, 14, 55)
+    since = [1000.0]
+    r.gw.monotonic = lambda: since[0]
+    asked = refuse(r, monkeypatch)
+    break_it(w, "no-list")
+    for passed, minutes, tries in [(0.0, 0, 1), (9.9, 3, 1), (10.0, -5, 2), (19.9, 0, 2), (20.0, 0, 3)]:
+        since[0] = 1000.0 + passed
+        r.clock.t += dt.timedelta(minutes=minutes)
+        assert r.gw.dne_sweep() is None and len(asked) == tries
+
+
+def test_dne1_a_whole_answer_ends_the_pause_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r, _, w = held(tmp_path)
+    at(r, 14, 55)
+    with monkeypatch.context() as m:
+        asked = refuse(r, m)
+        break_it(w, "list-row")
+        assert r.gw.dne_sweep() is None and r.gw.dne_sweep() is None and len(asked) == 1
+    w.bad = None
+    assert r.gw.dne_sweep() == [OCC] and r.b.dne == [OCC]
+
+
+@FAULTS
+@pytest.mark.parametrize("start", [(14, 58, 0), (14, 59, 40), (15, 0, 30)])
+def test_dne1_a_service_started_late_still_tries_and_still_pages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str, start: tuple[int, int, int]
+) -> None:
+    """The broker takes no instruction from 15:00 on: one sent before is taken, one sent after is refused and paged,
+    and the page that the sweep failed comes two minutes after the first try, whenever that was."""
+    r, _, w = held(tmp_path)
+    unsold(r, w, fault)
+    r.pages.clear()
+    at(r, *start)
+    taken = r.b.do_not_exercise
+
+    def until_three(contract: str) -> None:
+        if r.clock().astimezone(ET).time() >= dt.time(15):
+            raise BrokerRejected(403, "too late")
+        taken(contract)
+
+    monkeypatch.setattr(r.b, "do_not_exercise", until_three)
+    r.holder = "execution.serve.2"
+    r.restart()
+    polls(r, 118, every=2.0)
+    assert "DNE_SWEEP_FAILED" not in r.pages
+    polls(r, 8, every=2.0)
+    assert r.pages.count("DNE_SWEEP_FAILED") == 1 and not r.gw.swept_today()
+    late = start[0] == 15
+    assert r.b.dne == ([] if late else [OCC]) and ("DNE_REFUSED" in r.pages) == late
+
+
+def test_dne1_in_a_usual_day_the_last_try_lies_before_three(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r, _, w = held(tmp_path)
+    unsold(r, w, "no-list")
+    asked = refuse(r, monkeypatch)
+    until(r, 15, 5, 0)
+    times = [dt.datetime.fromtimestamp(x, ET).time() for x in asked]
+    assert min(times) >= dt.time(14, 55) and max(times) <= dt.time(14, 57, 2) and "DNE_SWEEP_FAILED" in r.pages
