@@ -460,6 +460,15 @@ def night(seed, lax, tmp):
 
     def match():  # an order fills at the earliest `fill_after` s after it came in
         young = [o for o in n.b.orders.values() if o.submitted_at and (r.clock() - o.submitted_at).total_seconds() < fill_after]
+        # SLOWSELL=<s>: only a sale waits so long. NOBUY=<from>/<for>: no sale fills in that time, seconds after the purchase
+        slow_sell, (nb0, nb1) = float(os.environ.get("SLOWSELL", 0)), (float(x) for x in os.environ.get("NOBUY", "0/0").split("/"))
+        for o in n.b.orders.values():
+            if o.side == "sell" and o not in young and t0[0] is not None:
+                none = nb0 <= at() < nb0 + nb1
+                if none or (o.submitted_at and (r.clock() - o.submitted_at).total_seconds() < slow_sell):
+                    young.append(o)
+                    if o.type != "stop" and str(o.status) in ("new", "accepted"):
+                        hits["wait"] = hits.get("wait", 0) + 1
         kept = [(o, o.status) for o in young if n.x.statuses.can_fill(o.status)]
         for o, _ in kept:
             o.status = "held"

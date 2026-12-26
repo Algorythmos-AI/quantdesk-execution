@@ -44,18 +44,18 @@ ID|CL=1 NOEXIT=1 RELEASE=30 tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 RELEASE=30 tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 RELEASE=90 tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 RELEASE=90 tests/botnights.py 0 1 strict 16:05
-ID|CL=1 NOEXIT=1 FILL=60 tests/botnights.py 0 1 strict 15:12
-ID|CL=1 NOEXIT=1 EXP=2026-12-04 FILL=60 tests/botnights.py 0 1 strict 16:05
-ID|CL=1 NOEXIT=1 FILL=300 tests/botnights.py 0 1 strict 15:12
-ID|CL=1 NOEXIT=1 EXP=2026-12-04 FILL=300 tests/botnights.py 0 1 strict 16:05
-ID|CL=1 NOEXIT=1 FILL=99999 tests/botnights.py 0 1 strict 15:12
-ID|CL=1 NOEXIT=1 EXP=2026-12-04 FILL=99999 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 NOBUY=15530/70 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 NOBUY=19430/70 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 NOBUY=15530/310 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 NOBUY=19430/310 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 NOBUY=15530/100009 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 NOBUY=19430/100009 tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 SHAPE=fall TURN=15540 tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=fall TURN=19440 tests/botnights.py 0 1 strict 16:05
-ID|CL=1 NOEXIT=1 SHAPE=fall TURN=15540 FILL=20 tests/botnights.py 0 1 strict 15:12
-ID|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=fall TURN=19440 FILL=20 tests/botnights.py 0 1 strict 16:05
-ID|CL=1 NOEXIT=1 SHAPE=crash TURN=15541 FILL=10 tests/botnights.py 0 1 strict 15:12
-ID|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=crash TURN=19441 FILL=10 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 SHAPE=fall TURN=15540 SLOWSELL=20 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=fall TURN=19440 SLOWSELL=20 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 SHAPE=crash TURN=15541 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 SHAPE=crash TURN=19441 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 FLT=open,list:15510:60:504 tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=open,list:19410:60:504 tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 FLT=open,list:15510:300:504 tests/botnights.py 0 1 strict 15:12
@@ -68,10 +68,10 @@ ID|CL=1 NOEXIT=1 FLT=id,cid:15510:300:504 tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=id,cid:19410:300:504 tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 FLT=id,cid:15510:60:before tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=id,cid:19410:60:before tests/botnights.py 0 1 strict 16:05
-ID|CL=1 NOEXIT=1 LIVE=0 FILL=10 tests/botnights.py 0 1 strict 15:12
-ID|CL=1 NOEXIT=1 EXP=2026-12-04 LIVE=0 FILL=10 tests/botnights.py 0 1 strict 16:05
-ID|CL=1 NOEXIT=1 LIVE=1 FILL=10 tests/botnights.py 0 1 strict 15:12
-ID|CL=1 NOEXIT=1 EXP=2026-12-04 LIVE=1 FILL=10 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 LIVE=0 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 LIVE=0 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 LIVE=1 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 LIVE=1 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 FLT=cancel:15538:20:after tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 FLT=cancel:19438:20:after tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 FLT=cancel:15538:20:before tests/botnights.py 0 1 strict 15:12
@@ -102,9 +102,9 @@ ID|CL=1 NOEXIT=1 DBW=15541/300 tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 DBW=19441/300 tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 RS=15542:10 CANCEL=8 tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19442:10 CANCEL=8 tests/botnights.py 0 1 strict 16:05
-ID|CL=1 NOEXIT=1 RS=15542:10 FILL=60 tests/botnights.py 0 1 strict 15:12
-ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19442:10 FILL=60 tests/botnights.py 0 1 strict 16:05
-ID|CL=1 NOEXIT=1 RS=15542:10 LIVE=0 FILL=5 tests/botnights.py 0 1 strict 15:12
-ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19442:10 LIVE=0 FILL=5 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 RS=15542:10 NOBUY=15530/70 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19442:10 NOBUY=19430/70 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 NOEXIT=1 RS=15542:10 LIVE=0 SLOWSELL=5 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 NOEXIT=1 EXP=2026-12-04 RS=19442:10 LIVE=0 SLOWSELL=5 tests/botnights.py 0 1 strict 16:05
 ID|CL=1 NOEXIT=1 LIVE=1 tests/botnights.py 0 1 strict 15:12
 ID|CL=1 NOEXIT=1 EXP=2026-12-04 LIVE=1 tests/botnights.py 0 1 strict 16:05
