@@ -2292,6 +2292,7 @@ call budget.
 - `test_lf1_every_exit_leaves_its_figure_on_the_trades_file_and_in_the_log`
 - `test_lf1_the_figure_is_no_write_of_its_own_and_no_log_or_full_disk_stops_the_sell`
 - `test_lf1_a_trade_file_without_the_figure_or_with_a_damaged_one_loads_and_closes`
+- `test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again`
 - `test_lf1_a_trades_file_keeps_the_last_twenty`
 - `test_lf1_one_trade_a_poll_looks_past_its_time_and_the_others_have_their_turn`
 - `test_lf1_one_that_waits_for_its_turn_and_does_not_come_again_is_passed_over`
@@ -2299,6 +2300,43 @@ call budget.
 - `test_lf1_with_the_database_lost_it_looks_only_while_a_sell_could_be_undone`
 - `test_lf1_a_flattens_looks_leave_it_every_call_it_holds`
 - `test_lf1_the_database_lost_while_it_looks`
+
+**The version before (06194b5) and the trades' files.** The suite does not carry that version's code. The test above pins its
+rule (the fields it knows stay as they are, every other one is dropped), the form of the file, and the way back. The same with
+that version's own loader, from the root of a clone that holds `main`, with the test environment active; it prints the two dropped fields among
+the others and ends with `read again`:
+
+```
+d=$(mktemp -d); mkdir "$d/before"; git archive 06194b5 src | tar -x -C "$d/before"
+PYTHONPATH=src:tests python - "$d" <<'E'
+import shutil, sys
+from pathlib import Path
+from unit.test_lot_shown_free_late import EVER, Scene
+s = Scene(Path(sys.argv[1]) / "rig", late=EVER)
+s.ask()
+shutil.copytree(s.r.data / "trades", Path(sys.argv[1]) / "trades")
+E
+cp -R "$d/trades" "$d/new"
+PYTHONPATH="$d/before/src" python - "$d" <<'E'
+import json, sys
+from pathlib import Path
+from quantdesk_execution.oms.trades import TradeStore
+store = TradeStore(Path(sys.argv[1]) / "trades")
+(t,) = store.load_all()
+store.save(t)
+new, old = (json.loads(next((Path(sys.argv[1]) / n).glob("qd-*.json")).read_text()) for n in ("new", "trades"))
+assert old == {k: v for k, v in new.items() if k in old}
+print("dropped:", *sorted(set(new) - set(old)))
+E
+PYTHONPATH=src python - "$d" <<'E'
+import sys
+from pathlib import Path
+from quantdesk_execution.oms.trades import TradeStore
+(t,) = TradeStore(Path(sys.argv[1]) / "trades").load_all()
+assert (t.held, t.lot_tries, t.lot_waits) == (1, 0, [])
+print("read again")
+E
+```
 
 ## ST-2 to ST-8: the latch first, and what a restart remembers (unit/test_standing_stops_latch_first.py)
 

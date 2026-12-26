@@ -626,6 +626,49 @@ def test_lf1_a_trade_file_without_the_figure_or_with_a_damaged_one_loads_and_clo
     assert len(sells(s.r, OCC)) == 1
 
 
+# The fields of a trade's file in the version before (06194b5). Its loader keeps these and drops every other one; its
+# next save writes these alone. docs/tests.md says how the same is run on that version itself.
+FIELDS_BEFORE = """
+    trade_id engine asset_class symbol underlying date qty entry_cid entry_limit stop_price stop_limit ttl_s
+    entry_sent_at state filled_qty avg_entry sells stop_cid stop_broker_id stop_is_leg group_id exit_cids
+    protect_cids rerests protect_given_up h1_started_at exit_hold_stop exit_hold_until stop_deferred
+    stop_move_cancel stop_move_tries stop_move_retry_at stop_move_since stop_move_paged stop_moves exit_reason
+    flatten_deferred_since halt_unknown_since give_up_at stop_crossed_at flatten_attempts exit_sent_at sell_refusals
+    sell_blocked blocked_try_at page_no slip_checked protected_at rerest_due notes
+"""
+BEFORE = FIELDS_BEFORE.split()
+
+
+def test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again(tmp_path: Path) -> None:
+    s = Scene(tmp_path, late=EVER)
+    s.ask()  # one try, no lot free: the count and the figure are on the file, and the stop rests again
+    f = s.r.data / "trades" / f"{s.t.trade_id}.json"
+    text = f.read_text(encoding="utf-8")
+    doc = json.loads(text)
+    assert text == json.dumps(doc, indent=1, sort_keys=True)
+    ((at, took, looks),) = doc["lot_waits"]
+    assert type(doc["lot_tries"]) is int and doc["lot_tries"] == 1
+    assert dt.datetime.fromisoformat(at).tzinfo is not None and took == "not free" and type(looks) is int
+    # there: every field it knows is in the file, in the form it writes itself, and the new ones are dropped
+    assert not {"lot_tries", "lot_waits"} & set(BEFORE) and set(BEFORE) <= set(doc)
+    kinds = {k: type(doc[k]).__name__ for k in BEFORE}
+    prices = ("entry_limit", "stop_price", "stop_limit", "avg_entry", "stop_deferred")
+    assert all(kinds[k] in ("str", "NoneType") for k in prices)
+    assert {k for k in BEFORE if kinds[k] == "list"} == {"exit_cids", "protect_cids", "notes"}
+    assert {k for k in BEFORE if kinds[k] == "dict"} == {"sells", "stop_moves"}
+    f.write_text(json.dumps({k: doc[k] for k in BEFORE}, indent=1, sort_keys=True), encoding="utf-8")
+    # and back: nothing it kept is changed, the count starts again, the stop still rests, and a lot now free is sold
+    (back,) = s.r.oms.store.load_all()
+    assert {k: getattr(back, k) for k in BEFORE} == {k: getattr(s.t, k) for k in BEFORE}
+    assert (back.lot_tries, back.lot_waits) == (0, [])
+    s.r.restart()
+    s.t, s.late = s.r.oms.trades[s.t.trade_id], 0.0
+    s.poll()
+    assert s.t.held == 1 and [x.id for x in s.r.b.resting_stops(OCC)] == [s.t.stop_broker_id]
+    s.ask()
+    assert len(sells(s.r, OCC)) == 1
+
+
 def test_lf1_a_trades_file_keeps_the_last_twenty(tmp_path: Path) -> None:
     s = Scene(tmp_path, late=0.0)
     s.t.lot_waits = [["", 0.0, i] for i in range(20)]

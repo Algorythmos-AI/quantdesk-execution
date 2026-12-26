@@ -2005,3 +2005,5 @@ test passed (green). The edits are in `scripts/red_green.py`; `git diff -- src` 
 | LF-1 | `test_lf1_a_trade_file_without_the_figure_or_with_a_damaged_one_loads_and_closes[x]` | a damaged count is loaded (`oms/trades.py`) | yes | yes |
 | LF-1 | `test_lf1_a_trade_file_without_the_figure_or_with_a_damaged_one_loads_and_closes[3]` | a damaged list is loaded (`oms/trades.py`) | yes | yes |
 | LF-1 | `test_lf1_a_flattens_looks_leave_it_every_call_it_holds` | the looks use the calls held for the sell and the stop (`oms/manager.py`) | yes | yes |
+| LF-1 | `test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again` | a field the version before needs is gone from the file (`oms/trades.py`) | yes | yes |
+| LF-1 | `test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again` | a file without the count does not load (`oms/trades.py`) | yes | yes |

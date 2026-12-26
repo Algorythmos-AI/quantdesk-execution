@@ -27669,6 +27669,23 @@ BREAKS += [
         "the looks use the calls held for the sell and the stop",
         ('with self.s.spending("", 0) if again else contextlib.nullcontext():', "with contextlib.nullcontext():"),
     ),
+    b(
+        "LF-1",
+        f"{FL}::test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again",
+        "oms/trades.py",
+        "a field the version before needs is gone from the file",
+        (
+            '    d["asset_class"] = str(t.asset_class)\n',
+            '    d["asset_class"] = str(t.asset_class)\n    del d["rerest_due"]\n',
+        ),
+    ),
+    b(
+        "LF-1",
+        f"{FL}::test_lf1_the_version_before_reads_the_trades_file_and_this_one_reads_its_file_again",
+        "oms/trades.py",
+        "a file without the count does not load",
+        ('if type(d.get("lot_tries", 0)) is not int:', 'if type(d["lot_tries"]) is not int:'),
+    ),
 ]
 
 
