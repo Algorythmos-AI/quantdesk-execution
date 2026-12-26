@@ -518,7 +518,6 @@ class Gateway:
         # the session a calendar held earlier today gave for today, with the earliest close of any (P-CAL 14)
         self._session_kept: tuple[dt.date, Any] | None = None
         self._dne_done: dt.date | None = None
-        self._dne_again = float("-inf")  # DNE-1: with a list not read whole, no refused instruction before this
         # F4: the session's broker refusals of entries, by class (engine_state `broker_rejected_entries`). Each order
         # is counted once: its refusal is answered once and kept in `results` for every re-post
         self.entry_rejects: dict[str, int] = {}
@@ -2373,8 +2372,7 @@ class Gateway:
         """Do-not-exercise on every option still held that expires today (H8). Returns the contracts instructed
         today, or None for a failed try (F3: the caller tries again, bounded, then pages DNE_SWEEP_FAILED): the
         positions could not be read, or an instruction was refused. A contract already instructed today is not
-        instructed again by a later try. DNE-1: a list that did not come, or came with a row nobody can read, is a
-        failed try too, and what it does show and our own trades with lots held are instructed all the same. With no
+        instructed again by a later try. With no
         calendar whose days can be trusted for today the sweep is a failed try, unless `by_date` (the poll, at the
         broker clock's close, P-N2): then the contracts are those whose symbol carries today's date."""
         with self.lock:
@@ -2387,16 +2385,10 @@ class Gateway:
                 return None  # F3: no calendar is a failed try (retried, then DNE_SWEEP_FAILED), never "done"
             try:
                 held = self.b.positions()
-                whole = not getattr(held, "malformed", 0)
             except Exception:  # noqa: BLE001 — any failed read is tried again (F3), never taken as "nothing held"
-                held, whole = [], False
-            due, told, refused = [p.symbol for p in expiring_today(held, pick)], self._told_today(), False
-            if not whole:
                 self._page_once("DNE_SWEEP_BROKER_UNREADABLE")
-                if self.monotonic() < self._dne_again:
-                    return None  # refused a moment ago: a close needs these calls too
-                ours = [t.symbol for t in self.oms.active() if t.option and t.held > 0 and pick(t.symbol)]
-                due = list(dict.fromkeys([*due, *ours]))
+                return None
+            due, told, refused = [p.symbol for p in expiring_today(held, pick)], self._told_today(), False
             for contract in due:
                 if contract in told:
                     continue
@@ -2410,10 +2402,7 @@ class Gateway:
                     refused = True
                     self._page_once("DNE_REFUSED")
             self.dne_left = [c for c in due if c not in told]
-            if refused:
-                self._dne_again = self.monotonic() + DNE_RETRY_S[0]
-            # a refusal, or a list not read whole, is a failed try: tried again, then DNE_SWEEP_FAILED
-            return due if whole and not refused else None
+            return None if refused else due  # a refusal is a failed try: tried again, then DNE_SWEEP_FAILED
 
     # ---- intents -------------------------------------------------------------------------------------------------
     def heartbeat(self, engine: str) -> None:
