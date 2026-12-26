@@ -261,12 +261,15 @@ class Pages:
         return False
 
 
-def _serve(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broker: Any, poll: Any, ran: list[str]) -> Pages:
+def _serve(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, broker: Any, poll: Any, ran: list[str], auto: Any = None
+) -> Pages:
     from quantdesk_execution import api_client, http_api
     from quantdesk_execution.broker import stream
 
     pages = Pages()
-    gw = SimpleNamespace(poll=poll, stream_healthy=False, on_trade_update=None, on_stream_state=None)
+    auto = auto or SimpleNamespace(started=lambda: None)
+    gw = SimpleNamespace(poll=poll, stream_healthy=False, on_trade_update=None, on_stream_state=None, auto=auto)
     secrets = SimpleNamespace(qd_engine_keys=KEY, qd_publish_key=KEY)
     broker.env = Environment.LIVE
     broker.streams = []

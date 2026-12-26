@@ -7,7 +7,8 @@ nothing it cannot explain.
 Rules the table encodes:
   * A leg is SENT exactly once (only from PLANNED). Sends are never retried; a new attempt is a new leg.
   * UNKNOWN (no answer) and PENDING_UNRESOLVED (no answer, then a 404) are never "absent" (C1). Only the resolver,
-    after a bounded window and repeated lookups, moves a leg to ABSENT.
+    after a bounded window and repeated lookups, moves a leg to ABSENT (an order a crash left untied, whose lookups
+    get no answer: after that window and two views of the account that show it never arrived).
   * ABSENT is not final: broker evidence that arrives later (a late fill) reopens it, exactly once per fact, because
     evidence is applied by value (filled quantity only grows), not by counting events.
   * Terminal states never move again; later evidence can only raise the filled quantity it records.

@@ -223,16 +223,26 @@ def test_a2_a_stop_whose_lookups_answer_429_is_looked_up_no_faster_than_the_cap(
                 raise TransportError("HTTP 429")
         return real(cid, **kw)
 
+    history = r.b.orders_since
+
+    def orders_since(*a: Any, **kw: Any) -> Any:  # the same 429: with the history read the stop is settled by it (LO-3)
+        if throttled["on"]:
+            raise TransportError("HTTP 429")
+        return history(*a, **kw)
+
     r.b.get_by_client_id = lookup  # type: ignore[method-assign,assignment]
+    r.b.orders_since = orders_since  # type: ignore[method-assign]
     t = _option_with_lost_stop(r)
     _polls(r, 120)
     assert 2 <= len(looked) <= 10, len(looked)  # two minutes: no more than the cap's five a minute
     assert r.oms.s.ob.legs[t.protect_cids[0]].unresolved and "ORDER_OUTCOME_UNKNOWN" in r.pages
     throttled["on"] = False
     start = r.clock()
-    while not r.b.resting_stops(OCC) and (r.clock() - start).total_seconds() < 180:
+    lost = r.oms.s.ob.legs[t.protect_cids[0]]
+    # another stop can rest already: after a minute without a first one the gateway tried to close the trade
+    while not (r.b.resting_stops(OCC) and lost.state is S.ABSENT) and (r.clock() - start).total_seconds() < 180:
         _polls(r, 2)
-    assert r.b.resting_stops(OCC) and r.oms.s.ob.legs[t.protect_cids[0]].state is S.ABSENT
+    assert r.b.resting_stops(OCC) and lost.state is S.ABSENT
 
 
 def test_a2_an_entry_leg_keeps_the_120_s_window(tmp_path: Path) -> None:
@@ -262,5 +272,6 @@ def test_a4_an_absent_stop_is_not_working_and_the_unprotected_latch_trips(tmp_pa
         if "unprotected" in r.gw.latches.active(r.gw.ny_date()):
             break
     assert r.oms.s.ob.legs[t.protect_cids[0]].state is S.ABSENT
+    assert not t.protect_given_up  # by the count of bare polls, not by the latch of a stop that was given up
     assert "unprotected" in r.gw.latches.active(r.gw.ny_date()) and "LATCH_UNPROTECTED" in r.pages
     assert not r.gw.armed()

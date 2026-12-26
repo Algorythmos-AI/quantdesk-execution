@@ -335,6 +335,10 @@ def test_the_predecessor_hold_counts_only_other_instances_markers(host: Host, tm
     """The gateway's own unsent page is its own to claim at 60 s (PAGE_LOST), never a predecessor's; a marker that
     cannot be read is someone else's (fail closed)."""
     _, pages = _successor(host, tmp_path)
+    assert pages.pager is not None
+    pages.pager._sweep = lambda: None  # type: ignore[method-assign]  # its watchdog would claim the marker below first
+    begun = pages.sweep_seq()
+    assert _until(lambda: pages.swept_since(begun - 1))  # and the one that was under way is over
     pages.page(UP)
     root = host.data / "alerts"
     assert _until(lambda: len(_markers(root)) == 1)
@@ -344,6 +348,46 @@ def test_the_predecessor_hold_counts_only_other_instances_markers(host: Host, tm
     assert (
         runtime.Pages(None, lambda c: c, lambda e, **f: None, Environment.LIVE).unclaimed_foreign() == []
     )  # no pager: W3 holds
+
+
+def test_an_unreadable_marker_holds_entries_until_the_sweep_claims_it_and_page_lost_after(
+    host: Host, tmp_path: Path
+) -> None:
+    """core claims a marker nobody can read at its next sweep, whoever raised it. Before that sweep it is someone
+    else's page (held); the sweep makes it a lost one. No entry goes through before, between or after."""
+    r, pages = _successor(host, tmp_path)
+    assert pages.pager is not None
+    sweep, runs = pages.pager._sweep, threading.Event()
+    runs.set()
+    pages.pager._sweep = lambda: sweep() if runs.is_set() else None  # type: ignore[method-assign]
+
+    def free() -> bool:
+        r.gw.poll()
+        return not {HOLD, "PAGE_LOST"} & r.gw.entries_off
+
+    assert _until(free)  # nothing is owed: the start's own hold is over
+    runs.clear()
+    begun = pages.sweep_seq()
+    assert _until(lambda: pages.swept_since(begun - 1))  # the one that was under way is over
+    marks = host.data / "alerts" / "spool" / ".p5"
+    marks.mkdir(parents=True, exist_ok=True)
+    (marks / "garbled.json").write_text("{", encoding="utf-8")
+    for q in range(1, 20):
+        r.gw.poll()
+        assert pages.unclaimed_foreign() == ["garbled"] and "PAGE_LOST" not in r.gw.entries_off
+        assert HOLD in _refused(r, q)
+    runs.set()
+    seen: list[list[str]] = []
+
+    def claimed() -> bool:
+        r.clock.sleep(0.1)
+        r.gw.poll()
+        seen.append(_refused(r, 100 + len(seen)))  # never accepted, at any poll on the way
+        return HOLD not in r.gw.entries_off
+
+    assert _until(claimed)
+    assert all(HOLD in codes or "PAGE_LOST" in codes for codes in seen)
+    assert _markers(host.data / "alerts") == [] and "PAGE_LOST" in _refused(r, 999)
 
 
 class Predecessor:

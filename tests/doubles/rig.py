@@ -261,7 +261,10 @@ class Rig:
             predecessor=self.predecessor,
             pager_channels=self.pager_channels,
             log=self._log,
+            polls=not job,
         )
+
+        self.gw.disarm_told.spawn = lambda run: run()  # inside the poll that sends it; the service uses a thread
 
     def verify_pager(self, at: dt.datetime | None = None, **channels: str) -> None:
         """A9: write what the 09:05 pager check writes, by default a pass (both channels accepted) taken now. Nothing
