@@ -259,7 +259,16 @@ def night(seed, lax, tmp):
                 if float(o0) <= at() < float(o0) + float(o1) and o2 != "fail" and o2 != ("list" if one else "single"):
                     mode = o2
                     n.own_rows["single" if one else "list"].append(round(at()))
-            if mode == "zero":
+            if mode and mode.rstrip("+") in ("noclass", "qty0", "missing", "nosym"):  # one wrong thing in our row; "+": in the single read too
+                if not one or mode.endswith("+"):
+                    what = mode.rstrip("+")
+                    put = {"qty0": {"qty": "0", "qty_available": "0"}, "nosym": {"symbol": None}}.get(what, {})
+                    drop = "asset_class" if what == "noclass" else None
+                    if not (what == "missing"):
+                        rows = [{**{k: v for k, v in x.items() if k != drop}, **put} if x["symbol"] == sym[0] else x for x in rows]
+                    else:
+                        rows = [x for x in rows if x["symbol"] != sym[0]]
+            elif mode == "zero":
                 rows = [x for x in rows if x["symbol"] != sym[0]]
             elif mode == "gone" and not one:
                 rows = ["no object" if x["symbol"] == sym[0] else x for x in rows]
@@ -272,8 +281,18 @@ def night(seed, lax, tmp):
                     rows = [*rows, {"symbol": "SPY261218C00600000", "asset_class": "us_option"}]
             return rows
 
+        n.recv = {"list": {}, "single": {}}  # what the service's own adapter handed over while the fault lasted
+
+        def note(which, what):
+            if t0[0] is not None and os.environ.get("OWNROW") and at() >= float(os.environ["OWNROW"].split("/")[0]):
+                n.recv[which][what] = n.recv[which].get(what, 0) + 1
+
+        def said(x):
+            return "nothing" if x is None else f"{x.symbol or 'EMPTY'}|{x.asset_class.name}|qty {x.qty}|broker_qty {x.broker_qty}"
+
         def got_list(self, *x, **y):
             rows = plain_list(self, *x, **y)
+            note("list", f"malformed {rows.malformed}: " + (" & ".join(said(z) for z in rows) or "no row"))
             if rows.malformed:
                 n.got["list"].append(rows.malformed)
             return rows
@@ -281,7 +300,9 @@ def night(seed, lax, tmp):
         def got_one(self, *x, **y):
             try:
                 p = plain_one(self, *x, **y)
+                note("single", said(p))
             except Exception as e:
+                note("single", str(e)[:40])
                 if "BAD_POSITION" in str(e):
                     n.got["single"].append(1)
                 raise
@@ -571,6 +592,17 @@ def night(seed, lax, tmp):
         n.gateway_poll = gateway_poll
     n.run(until=UNTIL, arm_at=faulted.ARMED_AT)
     look()
+    eod = None
+    if os.environ.get("EOD"):  # the end-of-day job at 16:45, on the same books and the same broker
+        from quantdesk_execution import jobs
+
+        before = len(r.pages)
+        n.clock.t = n.at("16:45")
+        try:
+            eod = ["exit", jobs.eod_reconcile(r.gw, r.gw.b, r.data)]
+        except Exception as e:
+            eod = ["error", type(e).__name__ + " " + str(e)[:120]]
+        eod.append(sorted(set(r.pages[before:])))
     if t0[0]:  # and what it put off itself for want of calls: only the trade's notes say so
         nos += [[round((dt.datetime.fromisoformat(x[0]) - t0[0]).total_seconds(), 1), x[1]] for t in r.oms.trades.values() for x in t.notes if str(x[1]).endswith("DEFERRED_BUDGET")]
     held = int(n.b.pos.get(sym[0], [0])[0]) if sym[0] else 0
@@ -596,7 +628,7 @@ def night(seed, lax, tmp):
         "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],
         "actor": arming_actor[0], "signals": signals,
         "seed": seed, "prof": prof, "lax": lax, "bucket": bucket, "p": p, "begin": begin, "len": length, "slow": slow, "delay": delay, "latency": latency,
-        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0] or 0), dies[1]], "skewed": os.environ.get("SKEW"), "hits": hits | {"kept": getattr(r, "kept_refused", 0)}, "left": left, "dne": getattr(r, "dne_got", []), "sold_at": [str(o.submitted_at.astimezone(n.day_tz) if hasattr(n, "day_tz") else o.submitted_at)[11:19] for o in n.b.orders.values() if o.side == "sell" and o.filled], "got": getattr(n, "got", None) and {k: [len(v), max(v, default=0)] for k, v in n.got.items()}, "own_rows": {k: v and [len(v), v[0], v[-1]] for k, v in getattr(n, "own_rows", {}).items()}, "bad_rows": (lambda z: z and [len(z), z[0], z[-1]])(getattr(n, "bad_rows", None)), "shape": shape, "turn": round(turn),
+        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0] or 0), dies[1]], "skewed": os.environ.get("SKEW"), "hits": hits | {"kept": getattr(r, "kept_refused", 0)}, "left": left, "eod": eod, "recv": getattr(n, "recv", None), "dne": getattr(r, "dne_got", []), "sold_at": [str(o.submitted_at.astimezone(n.day_tz) if hasattr(n, "day_tz") else o.submitted_at)[11:19] for o in n.b.orders.values() if o.side == "sell" and o.filled], "got": getattr(n, "got", None) and {k: [len(v), max(v, default=0)] for k, v in n.got.items()}, "own_rows": {k: v and [len(v), v[0], v[-1]] for k, v in getattr(n, "own_rows", {}).items()}, "bad_rows": (lambda z: z and [len(z), z[0], z[-1]])(getattr(n, "bad_rows", None)), "shape": shape, "turn": round(turn),
         "asked": t0[0] is not None, "buys": buys, "sells": sells, "low": m["low"], "end": [held, out], "bare": round(m["bare"]), "eps": eps, "over": round(m["over"]),
         "left_end": round(m["left"]), "secs": round(at()), "trades": [[t.state, t.held, t.exit_reason] for t in r.oms.trades.values()],
         "bot": [[x.active, x.fill, x.exit_reason] for x in n.r.plans] if n.r else None, "pages": first_page, "bot_pages": len(n.pages.keys()),

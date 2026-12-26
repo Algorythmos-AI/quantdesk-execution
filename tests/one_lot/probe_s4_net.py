@@ -244,7 +244,7 @@ class NetRig(Rig):
                 return httpx.Response(200, json=old[-1][2])
             return httpx.Response(200, json=self._pos())
         if kind == "position":
-            p = next((x for x in self._pos() if x["symbol"] == key), None)
+            p = next((x for x in self._pos() if x["symbol"] in (key, None)), None)  # None: our row, its symbol null
             return httpx.Response(404) if p is None else httpx.Response(200, json=p)
         if kind == "account":
             return httpx.Response(200, json={
