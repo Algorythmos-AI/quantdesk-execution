@@ -1,0 +1,164 @@
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=300 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=570 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=585 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=610 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=630 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 RULEOFF=1 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 BOTOFF=10:27 RULEOFF=1 tests/botnights.py 0 1 strict 10:55
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 RS=2340:10 tests/botnights.py 0 1 strict 11:35
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 RS=2580:10 tests/botnights.py 0 1 strict 11:35
+ID|HBC=1 AUTO=1 CL=1 LIVE=1 NOEXIT=1 RS=2340:10 tests/botnights.py 0 1 strict 11:35
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=300 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=570 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=585 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=610 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 BOTBACK=630 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 RULEOFF=1 tests/botnights.py 0 1 strict 11:25
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 BOTOFF=10:27 RULEOFF=1 tests/botnights.py 0 1 strict 10:55
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 RS=2340:10 tests/botnights.py 0 1 strict 11:35
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 NOEXIT=1 BOTOFF=11:00 RS=2580:10 tests/botnights.py 0 1 strict 11:35
+ID|HBC=1 AUTO=0 CL=1 LIVE=1 NOEXIT=1 RS=2340:10 tests/botnights.py 0 1 strict 11:35
+ID|CL=1 LIVE=1 SLOWSELL=4 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=4 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=4 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=6 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=6 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=6 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=8 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=8 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=8 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=9 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=9 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=9 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=10 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=11 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=11 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=11 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=12 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=12 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=12 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=14 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=14 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=14 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=16 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=16 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=16 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=18 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=18 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=18 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=20 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=20 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=20 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=1 SLOWSELL=30 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=30 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=30 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=4 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=4 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=4 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=6 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=6 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=6 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=8 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=8 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=8 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=9 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=9 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=9 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=10 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=11 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=11 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=11 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=12 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=12 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=12 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=14 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=14 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=14 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=16 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=16 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=16 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=18 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=18 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=18 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=20 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=20 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=20 tests/botnights.py 0 1 strict 16:05
+ID|CL=1 LIVE=0 SLOWSELL=30 tests/botnights.py 0 1 strict 10:46
+ID|CL=1 LIVE=0 NOEXIT=1 SLOWSELL=30 tests/botnights.py 0 1 strict 15:12
+ID|CL=1 LIVE=0 NOEXIT=1 EXP=2026-12-04 SLOWSELL=30 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=4 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=4 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=4 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=6 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=6 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=6 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=8 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=8 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=8 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=9 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=9 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=9 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=10 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=11 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=11 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=11 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=12 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=12 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=12 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=14 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=14 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=14 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=16 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=16 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=16 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=18 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=18 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=18 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=20 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=20 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=20 tests/botnights.py 0 1 strict 16:05
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 SLOWSELL=30 tests/botnights.py 0 1 strict 10:46
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=30 tests/botnights.py 0 1 strict 15:12
+fb606ee4d0fc83d70ab0b791117787f137231ac9|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=30 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=4 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=4 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=4 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=6 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=6 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=6 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=8 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=8 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=8 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=9 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=9 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=9 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=10 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=10 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=10 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=11 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=11 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=11 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=12 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=12 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=12 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=14 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=14 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=14 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=16 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=16 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=16 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=18 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=18 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=18 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=20 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=20 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=20 tests/botnights.py 0 1 strict 16:05
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 SLOWSELL=30 tests/botnights.py 0 1 strict 10:46
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 SLOWSELL=30 tests/botnights.py 0 1 strict 15:12
+06194b5487023e9c59a07b5fc205e47abd94b37d|CL=1 LIVE=1 NOEXIT=1 EXP=2026-12-04 SLOWSELL=30 tests/botnights.py 0 1 strict 16:05

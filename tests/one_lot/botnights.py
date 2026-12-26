@@ -115,6 +115,9 @@ def night(seed, lax, tmp):
         dies = (RESTART, 10)
     if CLEAN:
         prof, slow, delay, latency = "quiet", 0.0, 6, 0.0
+    if os.environ.get("RULEOFF"):  # the silent-bot rule switched off: the test must then see the trade kept
+        from quantdesk_execution.risk.standing import StandingStops
+        StandingStops._silent = lambda self, engine: False
     n = faulted.FaultedNight(tmp)
     r = n.rig
     posts, bot_died, signals = [], [], []  # what the bot asked and was told; the buy orders sent towards the broker
@@ -252,7 +255,10 @@ def night(seed, lax, tmp):
         off, stepped = n.at(os.environ["BOTOFF"]), n.bot_step
         
         def silent():  # nor does it send a heartbeat
-            if r.clock() < off:
+            back = off + dt.timedelta(seconds=float(os.environ.get("BOTBACK", 1e6)))  # BOTBACK=<s>: silent so long, then as before
+            if r.clock() >= back and n.next_beat is None:
+                n.next_beat = r.clock()
+            if r.clock() < off or r.clock() >= back:
                 return stepped()
             n.next_beat = None
 
