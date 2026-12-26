@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import dataclasses
+from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -16,8 +17,10 @@ import pytest
 import quantdesk_execution
 from doubles.fake_broker import Rec
 from doubles.rig import OCC, Rig
+from quantdesk_execution.broker.base import TransportError
 from quantdesk_execution.broker.stream import TradeUpdate
 from quantdesk_execution.oms.trades import Trade
+from quantdesk_execution.risk.database_lost import FAILED_RENEWALS, START_S
 from unit.test_database_lost import Sim
 from unit.test_entry_price_shown import _rig
 from unit.test_t1_t2_exit_and_restart import polls
@@ -361,3 +364,92 @@ def test_db8_every_function_that_sends_a_sell_or_a_stop_books_first() -> None:
     assert all(books.get(x, first_send[x]) < first_send[x] for x in ("_exit", "_protect")) and "_cancel_stop" in books
     assert calls["_part_stops"] == {"_protect"}
     assert calls["place"] == {"send"}  # the broker is asked for an order in one place
+
+
+# ---- the rule for a lost database -------------------------------------------------------------------------------------
+UNSOLD = ("DATABASE_LOST_STOP_KEPT", "DATABASE_LOST_NO_STOP", "DATABASE_LOST_CHECK_FAILED", "CANNOT_CLOSE")
+
+
+def rule_runs(s: Told, before: Callable[[], None] = lambda: None) -> list[tuple[bool, int]]:
+    """What the books say each time the rule comes to close: (the trade is active, its lots). `before` runs right before
+    the first of them."""
+    rule, seen = s.r.gw.database_lost, list[tuple[bool, int]]()
+    real = rule._poll
+
+    def poll() -> None:
+        lost_s = s.r.gw.lease.outage_s()
+        if lost_s is not None and lost_s >= START_S and rule._failed >= FAILED_RENEWALS:
+            if not seen:
+                before()
+            seen.append((s.t.active, s.t.held))
+        real()
+
+    rule._poll = poll  # type: ignore[method-assign]
+    return seen
+
+
+def not_sold_again(s: Told) -> None:
+    assert s.placed == [] and s.r.b.held_qty(OCC) == s.t.held == 0 and s.t.state == "closed"
+    assert not [p for p in s.r.pages if p.startswith(UNSOLD) or "SHORTFALL" in p]
+
+
+@pytest.mark.parametrize("view", [True, False], ids=["view", "no view"])
+@pytest.mark.parametrize("late", [5, 30])
+@FIRST
+def test_db8_a_sale_told_before_the_database_was_lost_is_booked_long_before_its_rule_comes(
+    tmp_path: Path, first: str, late: int, view: bool
+) -> None:
+    """The rule needs three failed renewals and 45 s. Each poll before that books what is told, with a view of the account
+    in `sync` and without one at its end (`_rest_all`), so the rule never finds this trade open."""
+    s = Told(tmp_path, first, lax=True, late=late)
+    s.r.beat()
+    s.r.gw.poll()
+    s.told(1)
+    assert s.t.active and s.t.held == 1  # told, and not booked
+    s.store.down = True
+    if not view:
+
+        def dead(*_a: Any, **_k: Any) -> Any:
+            raise TransportError("HTTP 503")
+
+        for name in ("account", "positions", "open_orders"):
+            setattr(s.r.b, name, dead)
+        s.r.gw._view_at = s.r.gw._closing_at = None  # nor one of before that could be used
+    seen = rule_runs(s)
+    s.poll()
+    assert s.r.gw._may_close() == view and s.r.gw.database_lost._failed == 1
+    not_sold_again(s)  # after the first poll of the outage
+    s.run(80)
+    assert seen and set(seen) == {(False, 0)}
+    not_sold_again(s)
+
+
+@pytest.mark.parametrize("late", [5, 30])
+@FIRST
+def test_db8_the_rule_for_a_lost_database_sells_no_lot_told_as_sold_after_the_poll_booked(
+    tmp_path: Path, first: str, late: int
+) -> None:
+    """The nearest that can be: the sale is told in the poll of the rule itself, after `sync` and before its close."""
+    s = Told(tmp_path, "stop", lax=True, late=late)
+    s.r.beat()
+    s.r.gw.poll()
+    s.store.down = True
+    s.run(43)
+    if first == "exit":
+        assert s.r.submit(s.doc).status == "accepted"
+        (s.order,) = s.working("limit")
+    seen, asked = rule_runs(s, lambda: s.told(1)), list[tuple[str, bool, int]]()
+    close = s.r.oms.flatten_isolated
+
+    def flatten(t: Trade, reason: str, *a: Any, **k: Any) -> Any:
+        asked.append((reason, t.active, t.held))
+        return close(t, reason, *a, **k)
+
+    s.r.oms.flatten_isolated = flatten  # type: ignore[method-assign]
+    s.poll_until(lambda: bool(seen))
+    assert seen[0] == (True, 1)  # the rule came to its time with the trade open on its books
+    assert asked[0] == ("DATABASE_LOST", True, 1)  # and went to close it
+    not_sold_again(s)
+    s.run(80)
+    not_sold_again(s)
+    assert s.t.exit_reason == ("TARGET" if first == "exit" else "stop")

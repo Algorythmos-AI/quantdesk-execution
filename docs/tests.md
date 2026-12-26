@@ -2531,6 +2531,8 @@ unit/test_told_between_polls.py, what the outbox knows as sold is booked before 
 - `test_db8_a_stop_the_exit_itself_finds_filled_is_booked_before_the_sell_is_sized`
 - `test_db8_a_stop_the_exit_itself_finds_filled_in_part_leaves_the_rest_to_it`
 - `test_db8_every_function_that_sends_a_sell_or_a_stop_books_first`
+- `test_db8_a_sale_told_before_the_database_was_lost_is_booked_long_before_its_rule_comes`
+- `test_db8_the_rule_for_a_lost_database_sells_no_lot_told_as_sold_after_the_poll_booked`
 
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 
