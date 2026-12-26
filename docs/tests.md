@@ -2638,6 +2638,17 @@ unit/test_order_half_told.py, an answer about one order does not say its id, its
 - `test_lo22_one_order_that_does_not_say_how_it_stands_and_its_lots_is_no_order`
 - `test_lo22_the_order_list_takes_such_a_row_as_it_did`
 
+unit/test_list_row_half_told.py, a row of the order list does not say what its order filled (LO-22):
+
+- `test_lo22_a_buy_whose_row_does_not_say_what_filled_is_not_forgotten`
+- `test_lo22_while_nothing_says_what_filled_the_trade_is_unknown_and_paged_and_never_given_up`
+- `test_lo22_a_restart_while_nothing_says_what_filled_forgets_nothing`
+- `test_lo22_an_older_row_that_does_not_say_what_filled_hides_no_other_order`
+- `test_lo22_a_row_without_a_status_still_says_what_filled`
+- `test_lo22_a_lost_sell_whose_row_does_not_say_what_filled_is_not_sold_again`
+- `test_lo22_such_a_row_answers_for_the_others_and_not_for_its_order`
+- `test_lo22_an_order_says_whether_it_told_what_filled`
+
 unit/test_stream_half_told.py, a message of the trade stream does not say its order's status, its lots or what filled (LO-22):
 
 - `test_lo22_a_night_in_which_no_message_is_whole_is_the_night_of_a_silent_stream`

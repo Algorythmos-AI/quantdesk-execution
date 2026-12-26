@@ -372,6 +372,8 @@ class OMS:
             try:
                 orders = self.s.b.orders_since(dt.datetime.combine(day, dt.time(), ET))
                 lost = lost_orders(orders, {i: t.symbol for i, t in mine.items()}, self._known())
+                if not all(o.says_filled for _, _, o in lost):
+                    return False  # taken back as it is, a sell that filled would have sold nothing (LO-22)
                 for trade_id, kind, o in lost:
                     self._give_back(mine[trade_id], kind, o)
             except Exception:  # noqa: BLE001 — not read, or not understood: nothing is known, and it is asked again

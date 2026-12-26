@@ -46,6 +46,7 @@ class BrokerOrder:
     legs: tuple[BrokerOrder, ...] = ()
     submitted_at: dt.datetime | None = None
     raw: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
+    says_filled: bool = field(default=True, compare=False, repr=False)  # False: `filled_qty` is no answer (LO-22)
 
     @property
     def remaining(self) -> int:

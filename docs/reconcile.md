@@ -302,6 +302,21 @@ The open orders do not ask for these fields, and the trade stream asks for three
   sells, pages and seconds without a stop. `symbol`, `side` or our own id missing: not dropped, other terms, so the
   fill is not booked until the entry's time is over (114 s without a stop in the run, disarmed; then the stop).
 
+## A row of the order list with `filled_qty` missing
+
+An order that cannot be looked up is looked for in the order list (V3-6). A row of ours there that does not say
+`filled_qty` (missing, null, no number, or below 0) says nothing about its own order (LO-22): read as it was, a buy that had
+filled was "filled, 0 lots", the trade was given up, and its lot was held with no stop for good. The row says nothing
+about the others either, so the list stays read for them: an old row of this kind that stays all night hides no sell's end.
+After a restart, a lost order whose row is like this is not taken back: the list counts as not read
+(`ORDER_LIST_UNREADABLE`) until the row is whole, because a sell that filled would be taken back as one that sold nothing.
+A row without a status or without another field is taken as it was.
+
+A named limit: while every answer and every row leaves `filled_qty` out from the buy on, and the stream does not tell the
+fill, nobody knows that the buy filled. The trade stays `entering`, the lot has no stop, and neither kill 3 nor the session's
+end sells it. `UNKNOWN_POSITION`, `DISARMED_RECONCILE_MISMATCH` and `NO_KNOWN_STOP` are paged. The first whole answer ends
+it.
+
 ## When the broker cannot be read (D5, E8)
 
 Every read to an unreachable or 5xx broker backs off per endpoint, 2 s doubling to 60 s, and each failed attempt
@@ -318,7 +333,8 @@ An answer that is JSON of the wrong shape (LO-22) says nothing, like no answer. 
 of one order, by the broker's id and by our own, and for a list of orders: one row that is no order and the whole list
 counts as not read. An answer about one order without its id, its status or its filled quantity counts as not known, too,
 and one without its quantity except in the read by the broker's id (the section on a missing field above). A row of a list
-that only leaves a field out is still taken.
+that only leaves a field out is still taken, except one without its filled quantity: see "A row of the order list with
+`filled_qty` missing".
 
 A named limit, the open orders: one unreadable row in that list holds every close back. `BROKER_VIEW_STALE` is paged. Once
 the last view is 30 s old an exit is refused `BROKER_UNREADABLE`, kill 3 and the session's end wait, and a stop that rests

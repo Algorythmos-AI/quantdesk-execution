@@ -2,7 +2,7 @@
 what of them it filled. Read as it was, an order without a status was neither working nor over, and one without `filled_qty` had
 filled nothing: a close waited for a stop that was gone, and a trade that was sold stayed open. Such an answer is no order:
 it says nothing, like one that never came. The order lists take a row as they did (docs/reconcile.md, "An
-answer about an order with a field missing")."""
+answer about an order with a field missing"), but one without `filled_qty`: unit/test_list_row_half_told.py."""
 
 from __future__ import annotations
 

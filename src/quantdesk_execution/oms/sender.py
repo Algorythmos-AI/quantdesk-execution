@@ -353,9 +353,11 @@ class Sender:
 
     def from_list(self, leg: Leg, orders: list[BrokerOrder]) -> bool:
         """The broker's own row for this leg in its order list, applied as the answer to a lookup would be. Ours only
-        by our own order id with the same terms."""
+        by our own order id with the same terms. One that does not say what filled says nothing about it (LO-22)."""
         for o in orders:
             if o.id and leg.request.same_terms(o):  # our own order id is one of the terms
+                if not o.says_filled:
+                    return False
                 self._seen(o, leg.cid, "HISTORY")
                 return True
         return False

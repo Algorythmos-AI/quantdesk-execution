@@ -148,6 +148,7 @@ def parse_order(o: Mapping[str, Any]) -> BrokerOrder:
         legs=legs,
         submitted_at=_ts(o.get("submitted_at")),
         raw=dict(o),
+        says_filled=(filled := _dec(o.get("filled_qty"))) is not None and filled >= 0,
     )
 
 

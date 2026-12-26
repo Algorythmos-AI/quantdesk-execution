@@ -54,6 +54,7 @@ LF = "unit/test_filled_answer.py"
 TP = "unit/test_told_between_polls.py"
 WS = "unit/test_answer_wrong_shape.py"
 HT = "unit/test_order_half_told.py"
+LR = "unit/test_list_row_half_told.py"
 SH = "unit/test_stream_half_told.py"
 BREAKS: list[Break] = [
     b(
@@ -27685,6 +27686,86 @@ BREAKS += [
         "oms/trades.py",
         "a file without the count does not load",
         ('if type(d.get("lot_tries", 0)) is not int:', 'if type(d["lot_tries"]) is not int:'),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_a_buy_whose_row_does_not_say_what_filled_is_not_forgotten[kill-4.9-7.5-none-filled missing]",
+        "broker/alpaca.py",
+        "a row without `filled_qty` is read as filled with nothing: the bought lot is given up",
+        (
+            'says_filled=(filled := _dec(o.get("filled_qty"))) is not None and filled >= 0,',
+            "says_filled=True,",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_an_order_says_whether_it_told_what_filled[-1-False]",
+        "broker/alpaca.py",
+        "a number below 0 is taken as what filled",
+        (
+            "is not None and filled >= 0,",
+            "is not None,",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_a_row_without_a_status_still_says_what_filled",
+        "broker/alpaca.py",
+        "a row without a status says nothing either, and the lot waits longer for its stop",
+        (
+            "is not None and filled >= 0,",
+            'is not None and filled >= 0 and bool(o.get("status")),',
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_a_buy_whose_row_does_not_say_what_filled_is_not_forgotten[end-2.0-32.0-half-filled null]",
+        "oms/sender.py",
+        "the trade's own look in the list takes such a row",
+        (
+            "                if not o.says_filled:\n                    return False\n                self._seen",
+            "                self._seen",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_an_older_row_that_does_not_say_what_filled_hides_no_other_order[filled missing-False]",
+        "oms/sender.py",
+        "one such row and the list says nothing about any order",
+        (
+            "        for o in orders:\n            if o.id and leg.request.same_terms(o):  # our own",
+            "        for o in orders if all(x.says_filled for x in orders) else []:\n            if o.id and leg.request.same_terms(o):  # our own",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_such_a_row_answers_for_the_others_and_not_for_its_order[filled missing]",
+        "outbox/resolver.py",
+        "the history takes such a row",
+        (
+            "                if not o.says_filled:\n                    return None\n",
+            "",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_such_a_row_answers_for_the_others_and_not_for_its_order[filled null]",
+        "outbox/resolver.py",
+        "such a row means that the broker never had the order",
+        (
+            "                if not o.says_filled:\n                    return None\n",
+            "                if not o.says_filled:\n                    return False\n",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{LR}::test_lo22_a_lost_sell_whose_row_does_not_say_what_filled_is_not_sold_again[filled missing]",
+        "oms/manager.py",
+        "a lost sell is taken back as unfilled and its lots are sold again",
+        (
+            "                if not all(o.says_filled for _, _, o in lost):\n                    return False",
+            "                if False:\n                    return False",
+        ),
     ),
 ]
 

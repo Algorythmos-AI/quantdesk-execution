@@ -152,13 +152,16 @@ class Resolver:
         return self.ob.now() - LATE_WATCH if leg.cid in self._ahead else leg.sent_at - HISTORY_MARGIN
 
     def _search_history(self, leg: Leg) -> bool | None:
-        """True: it is there, and applied. False: it is not. None: the history could not be read."""
+        """True: it is there, and applied. False: it is not. None: the history could not be read, or its row does not
+        say what filled (LO-22)."""
         try:
             found = self.b.orders_since(self.history_from(leg))
         except (TransportError, BrokerRejected):
             return None
         for o in found:
             if o.client_order_id == leg.cid and leg.request.same_terms(o):
+                if not o.says_filled:
+                    return None
                 self.ob.evidence(leg.cid, o, "HISTORY")
                 return True
         return False
