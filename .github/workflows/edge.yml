@@ -1,0 +1,27 @@
+name: close-edge
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  edge:
+    name: edge ${{ matrix.k }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        k: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+      - name: Install
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt
+          uv pip install --python .venv/bin/python --no-deps "quantdesk-core @ git+https://github.com/Algorythmos-AI/quantdesk-core@$(cat core.pin)"
+      - name: Run
+        run: |
+          for p in 0 1 2; do .venv/bin/python tools/close_edge.py $((${{ matrix.k }} + 12 * p)) 36 out-$p.jsonl & done
+          wait
+          wc -l out-*.jsonl
