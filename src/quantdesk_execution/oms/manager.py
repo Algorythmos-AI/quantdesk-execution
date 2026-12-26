@@ -109,6 +109,7 @@ LOOK_TURN = dt.timedelta(
     seconds=30
 )  # a trade that waits for its turn to look past the poll's time, and does not ask again
 LOTS_NOT_FREE = "EXIT_LOTS_NOT_FREE"
+VARIANT = "base"
 LOT_WAITS_KEPT = 20  # how many of its exits a trade's file remembers (`Trade.lot_waits`)
 # F4: the page for a trade file the disk would not take (no space, a read-only volume, an I/O error). A code of its
 # own because no other says it: a failed save used to surface, if at all, as the work it stopped (TRADE_SYNC_FAILED,
@@ -2489,6 +2490,10 @@ class OMS:
         looks, slowest, missed = 0, since(), False
         if fresh.qty_available <= 0 and self._nothing_holds(t, stop, open_orders):
             due = 0 < t.lot_tries <= LONG_TRIES
+            if VARIANT == "always":
+                due = t.lot_tries > 0
+            if VARIANT == "third":
+                due = due or (t.lot_tries > 0 and t.lot_tries % 3 == 0)
             again = due and self._looks_past_the_poll(t)
             missed = due and not again
             most = LOOKS_LONG if again else LOOKS
@@ -2506,6 +2511,8 @@ class OMS:
                 if seen is None:
                     return None
                 fresh, looks, slowest = seen, looks + 1, max(slowest, since() - at)
+            if VARIANT != "base" and due and fresh.qty_available <= 0 and looks < most:
+                missed = missed or not self.s.budget_room(1 + SEND_RESERVE)
         free = fresh.qty_available > 0
         if not free:  # the count ends with a sell that the broker took (`_exit`), not with the stop that goes back
             # one that only waited for its turn does not use up the last long try

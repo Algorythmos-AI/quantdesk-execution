@@ -5,7 +5,7 @@ from pathlib import Path
 root = Path(os.environ.get("EDGE_ROOT", ".")).resolve(); sys.path[:0] = [str(root / "src"), str(root / "tests"), str(root / "scripts")]
 from quantdesk_core.clock import ET
 from quantdesk_execution import runtime
-from quantdesk_execution.broker.base import TransportError
+from quantdesk_execution.oms import manager
 from quantdesk_execution.broker.budget import BudgetExhausted
 from unit.test_lot_shown_free_late import OCC, Scene
 class J(Scene):
@@ -49,16 +49,7 @@ def go(who, call, land, late, warm, seed, hang=0.0, extra=0, variant="base"):
         else: r.clock.sleep(pick.uniform(0, 4))
     t_ = s.budget._t(); room = {k: s.budget._w[k].free(t_) for k in ("routine", "protect")}
     assert b.held_qty(OCC) == 1 and len(b.resting_stops(OCC)) == 1
-    if variant != "base":  # while the close is asked for and the lot is held: reads that a close does not need are left out
-        whole, lists, n = b.account, b.open_orders, [0]
-        def account():
-            n[0] += 1
-            if b.held_qty(OCC) and n[0] % 5: raise TransportError("NOT_ASKED")
-            return whole()
-        def open_orders():
-            if variant == "half" and b.held_qty(OCC) and n[0] % 2: raise TransportError("NOT_ASKED")
-            return lists()
-        b.account, b.open_orders = account, open_orders
+    manager.VARIANT = variant
     s.start = r.clock(); n0 = len(s.calls); m = [0.0, 0.0, 0.0, s.at]; canc = [0]
     def step():
         now = s.at; g = now - m[3]; m[3] = now
@@ -79,7 +70,7 @@ def go(who, call, land, late, warm, seed, hang=0.0, extra=0, variant="base"):
     mine = [c for c in s.calls[n0:] if c[1] == "cancel" and c[3]]
     return dict(room=[room["routine"], room["protect"]], sold=round(s.at, 1) if h == 0 else None, held=h, bare=round(m[1], 1), tot=round(m[2], 1), cancels=len(mine), local_refused=sum(not c[3] for c in s.calls[n0:]), rings=pages)
 def jobs():
-    for variant in ("base", "account", "half"):
+    for variant in ("base", "short", "third", "always"):
         for who in ("kill", "exit+kill", "session"):
             for call in (0.1, 0.2, 0.3):
                 for land in (1.0, 5.0, 8.0):
