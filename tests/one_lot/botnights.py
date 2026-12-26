@@ -290,12 +290,15 @@ def night(seed, lax, tmp):
         return x.choice([*LOST, *CODES, "wrong", "twice", "stale", "short", "no_newest"])
 
     r.fault = fault
+    nos, urgent = [], []  # refusals of the budget; priority reads of the order list
     lists = [0, {}, None, None]  # reads of the order list that a poll asked for: answered, and refused by error
     kind_ = type(r.real)
     real_list = getattr(kind_, "_one_lot_list", kind_.orders_since)
     kind_._one_lot_list = real_list
 
     def orders_since(self, *aa, **kk):
+        if kk.get("priority"):
+            urgent.append(round(at(), 1))
         try:
             got = real_list(self, *aa, **kk)
         except Exception as e:
@@ -308,6 +311,26 @@ def night(seed, lax, tmp):
         return got
 
     kind_.orders_since = orders_since
+    # what the service's own call budget refused, by pool: a send, a cancel, and the calls a sell must hold first
+    bud = type(r.budget or __import__("quantdesk_execution.broker.budget", fromlist=["x"]).RateBudget())
+    take_, reserve_ = getattr(bud, "_one_lot", (bud.take, bud.reserve))
+    bud._one_lot = (take_, reserve_)
+
+    def take(self, pool="routine"):
+        try:
+            return take_(self, pool)
+        except Exception:
+            if pool in ("protect", "stop", "sell", "cancel", "priority"):
+                nos.append([round(at(), 1), pool])
+            raise
+
+    def reserve(self, key, k):
+        ok = reserve_(self, key, k)
+        if not ok:
+            nos.append([round(at(), 1), "reserve"])
+        return ok
+
+    bud.take, bud.reserve = take, reserve
     real_match = n.match
 
     def match():  # an order fills at the earliest `fill_after` s after it came in
@@ -407,7 +430,7 @@ def night(seed, lax, tmp):
             if str(x.get("ts"))[11:16] >= os.environ["ROWS"]:
                 print("ROW", json.dumps(x, default=str)[:420])
     return {
-        "holds": holds + ([[round(hold[0]), round(at() - hold[0]), "to the end"]] if hold[0] is not None else []), "lists": lists,
+        "holds": holds + ([[round(hold[0]), round(at() - hold[0]), "to the end"]] if hold[0] is not None else []), "lists": lists, "nos": nos, "urgent": urgent,
         "posts": posts, "buy_posts": getattr(r, "buys_sent", []), "bot_died": bot_died, "auto": AUTO, "died": [str(x)[11:19] for x in n.died_at],
         "buy_orders": [[str(o.submitted_at)[11:19], o.symbol, o.status, o.filled] for o in n.b.orders.values() if o.side == "buy"],
         "actor": arming_actor[0], "signals": signals,
