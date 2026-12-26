@@ -1,76 +1,16 @@
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/rows.py strict plain
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/rows.py strict held
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/rows.py strict notfound
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/rows.py lax plain
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/rows.py lax held
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/rows.py lax notfound
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/late_v.py strict stop
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/late_v.py strict exit
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/late_v.py strict kill3
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/late_v.py lax stop
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/late_v.py lax exit
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/late_v.py lax kill3
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/n1one.py
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/firstlook.py
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/rows.py strict plain
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/rows.py strict held
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/rows.py strict notfound
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/rows.py lax plain
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/rows.py lax held
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/rows.py lax notfound
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/late_v.py strict stop
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/late_v.py strict exit
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/late_v.py strict kill3
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/late_v.py lax stop
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/late_v.py lax exit
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/late_v.py lax kill3
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/n1one.py
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/firstlook.py
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90000 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90075 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90150 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90225 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90300 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90375 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90450 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90525 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90600 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90675 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90750 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90825 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90900 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90975 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 91050 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 91125 75 lax n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90000 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90075 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90150 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90225 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90300 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90375 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90450 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90525 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90600 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90675 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90750 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/random_nights.py 90825 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90900 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 90975 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 91050 75 strict n.json
-442ec4c3dcae7daad83b7298f2c663f4c19d25e5|ONE_DELAY=200 tests/random_nights.py 91125 75 strict n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/random_nights.py 90000 75 lax n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/random_nights.py 90075 75 lax n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/random_nights.py 90150 75 lax n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/random_nights.py 90225 75 lax n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|ONE_DELAY=200 tests/random_nights.py 90300 75 lax n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|ONE_DELAY=200 tests/random_nights.py 90375 75 lax n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|ONE_DELAY=200 tests/random_nights.py 90450 75 lax n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|ONE_DELAY=200 tests/random_nights.py 90525 75 lax n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/random_nights.py 90000 75 strict n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/random_nights.py 90075 75 strict n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/random_nights.py 90150 75 strict n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|tests/random_nights.py 90225 75 strict n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|ONE_DELAY=200 tests/random_nights.py 90300 75 strict n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|ONE_DELAY=200 tests/random_nights.py 90375 75 strict n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|ONE_DELAY=200 tests/random_nights.py 90450 75 strict n.json
-06194b5487023e9c59a07b5fc205e47abd94b37d|ONE_DELAY=200 tests/random_nights.py 90525 75 strict n.json
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/scenes.py strict taken dark
+06194b5487023e9c59a07b5fc205e47abd94b37d|tests/scenes.py strict taken dark
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/scenes.py lax taken dark
+06194b5487023e9c59a07b5fc205e47abd94b37d|tests/scenes.py lax taken dark
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/scenes.py strict taken live
+06194b5487023e9c59a07b5fc205e47abd94b37d|tests/scenes.py strict taken live
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/scenes.py lax taken live
+06194b5487023e9c59a07b5fc205e47abd94b37d|tests/scenes.py lax taken live
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/scenes.py strict nocancel dark
+06194b5487023e9c59a07b5fc205e47abd94b37d|tests/scenes.py strict nocancel dark
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/scenes.py lax nocancel dark
+06194b5487023e9c59a07b5fc205e47abd94b37d|tests/scenes.py lax nocancel dark
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/scenes.py strict nocancel live
+06194b5487023e9c59a07b5fc205e47abd94b37d|tests/scenes.py strict nocancel live
+442ec4c3dcae7daad83b7298f2c663f4c19d25e5|tests/scenes.py lax nocancel live
+06194b5487023e9c59a07b5fc205e47abd94b37d|tests/scenes.py lax nocancel live
