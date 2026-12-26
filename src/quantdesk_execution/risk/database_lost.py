@@ -318,8 +318,10 @@ class DatabaseLost(Outage):
 
     def _rest_bare(self, t: Trade) -> None:
         """At the end of a poll: a trade whose stop has ended and for which nothing was sent in this poll, whatever
-        held the sell back, gets its stop now and not after the hold of an exit that may not come again."""
+        held the sell back, gets its stop now and not after the hold of an exit that may not come again. The answer to a
+        sell of this poll may have said that it filled: that is booked first (DB-7), or its lots look bare."""
         oms = self.gw.oms
+        oms._book_known(t)
         if t.state not in ("open", "exiting") or t.held <= 0 or oms._working_sell(t) is not None:
             return
         cur = oms.s.known(t.stop_broker_id)

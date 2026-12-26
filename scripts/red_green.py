@@ -50,6 +50,7 @@ LA = "unit/test_database_lost_age.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
 LO = "unit/test_database_lost_reopened.py"
+LF = "unit/test_filled_answer.py"
 BREAKS: list[Break] = [
     b(
         "C1",
@@ -13993,6 +13994,36 @@ BREAKS += [
         "risk/database_lost.py",
         "a trade that a kill closes is set open",
         ("t.held <= 0 or gw._own_close_due(t):", "t.held <= 0:"),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_no_stop_goes_out_after_a_sell_whose_answer_says_it_filled[kill-True-True]",
+        "risk/database_lost.py",
+        "the answer that a sell filled is booked by the next poll only",
+        (
+            "        oms._book_known(t)\n        if t.state not in",
+            "        if t.state not in",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_no_stop_goes_out_after_a_sell_whose_answer_says_it_filled[rule-False-True]",
+        "risk/database_lost.py",
+        "a sale whose answer had no price is booked by the next poll only",
+        (
+            "        oms._book_known(t)\n        if t.state not in",
+            "        if all(x.avg_price for c in t.exit_cids if (x := oms.s.ob.legs.get(c))):\n            oms._book_known(t)\n        if t.state not in",
+        ),
+    ),
+    b(
+        "DB-7",
+        f"{LF}::test_db7_a_sell_that_its_answer_says_ended_with_a_part_filled_leaves_the_rest_under_a_stop[True-True]",
+        "risk/database_lost.py",
+        "the stop after a part sold by its answer is for every lot",
+        (
+            "        oms._book_known(t)\n        if t.state not in",
+            "        if t.qty == 1:\n            oms._book_known(t)\n        if t.state not in",
+        ),
     ),
     b(
         "DB-3",
