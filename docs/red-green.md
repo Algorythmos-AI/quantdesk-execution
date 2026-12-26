@@ -3279,6 +3279,9 @@ This table comes from one run of all of them on the source of commit `0bf113d`, 
 | KO-1 | `test_ko1_an_answer_that_was_given_is_told_as_it_was[accepted]` | any answer is replaced once the outcome is known (`gateway.py`) | yes | yes |
 | KO-1 | `test_ko1_a_refusal_kept_from_a_re_post_is_told_as_it_was` | any answer is replaced once the outcome is known (`gateway.py`) | yes | yes |
 | KO-1 | `test_ko1_with_a_part_bought_and_the_rest_still_working_it_stays_unknown` | a part bought counts as known while the rest still works (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_after_the_return_no_trade_stays_bare_while_only_the_account_is_unread` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_joined_a_purchase_filled_while_the_account_alone_is_dead_has_its_stop_and_rings_nothing[stream_up-40]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
+| FV-1 | `test_fv1_with_the_account_alone_unread_the_time_is_that_of_the_last_closing_read` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
 | FV-1 | `test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[503]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
 | FV-1 | `test_fv1_a_full_stop_sells_while_only_the_account_cannot_be_read[403]` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
 | FV-1 | `test_fv1_an_exit_goes_out` | a view that failed is not read again for the closes (`gateway.py`) | yes | yes |
