@@ -1,11 +1,13 @@
 """DB-3: on a night on which the lease store answers, the rule for a lost one changes nothing.
 
 Seeded nights with one to four option trades behind the real call budget: engines' exits, parts, raised stops and a
-close-all, slow calls, slow cancels, sells that fill or rest, and windows used up by other traffic. The store answers all
-the time. What each night did (every call to the broker, sent or refused by our own budget, with its time; every note of
-every trade; every page) is compared with what the same night did without the rule: in the join of every branch but the
-rule's (8a8ac78 with the lost orders 8b9385f and 5ab8d43 and the faults 60d824b). Switching the rule off and on would not
-show what is wrong in a line that both ways run through, so the nights are recorded.
+close-all, slow calls, slow cancels, sells that fill or rest, and windows used up by other traffic. The store answers
+all the time. What each night did (the calls to the broker that `Night` wraps, sent or refused by our own budget, with
+their times; every note of every trade; every page) is compared with what the same night did without the rule: in the
+join of every branch but the rule's (8a8ac78 with the lost orders 8b9385f and 5ab8d43 and the faults 60d824b). Switching
+the rule off and on would not show what is wrong in a line that both ways run through, so the nights are recorded. Three
+reads are not wrapped: `orders_since`, `closing_reads` and `clock` are in no record and take nothing from the test's
+budget.
 
 `NIGHTS` holds, for each seed, how many calls went out, how many were refused, the notes, the pages, and a digest of all
 of them in their order. A change that is meant to act on ordinary nights records them again and says so:
@@ -197,11 +199,15 @@ NIGHTS: dict[str, tuple[int, int, int, int, str]] = {
     "1": (151, 80, 14, 1, "1cd867e9735b95ce"),
     # the open orders asked for 14 times more, each refused by our own budget (LO-4)
     "2": (164, 88, 9, 2, "59964ce37913cfd1"),
-    # a cancel is followed with held calls (LO-6): the exit goes on, longest bare time 55.1 -> 27.7 s, in all 92 -> 39 s
-    "3": (109, 237, 26, 3, "b368038a44604228"),
+    # a cancel is followed with held calls (LO-6): the exit goes on, longest bare time 55.1 -> 27.7 s
+    # recorded again for KR-1 (5781662): a close that asked a stop away sells before a new stop is rested. Equal for the
+    # trade, one more round of lookups: neither stop nor sell for 31.1 s in all, longest 27.75 s, before and after
+    "3": (109, 239, 28, 3, "7f96d6190403dcdf"),
     "4": (274, 6, 6, 0, "3b99246783c530de"),
-    # as 3, and no exit begins without its calls (LO-4): longest bare time 88.2 -> 5.4 s and 21.2 -> 7.1 s
-    "5": (180, 145, 45, 1, "0668799a5d11cd7b"),
+    # as 3, and no exit begins without its calls (LO-4)
+    # recorded again for KR-1 (5781662), as 3. Worse in all, and only with two trades: longest time with neither stop nor
+    # sell DEF 5.45 -> 22.75 s, ABC 7.10 -> 0.25 s; both together 12.90 -> 23.45 s in all
+    "5": (179, 203, 37, 1, "dcf86f3728289897"),
     "6": (160, 0, 3, 0, "11ec91a2413bf57a"),
     # the open orders asked for 33 times more, each refused by our own budget (LO-4)
     "9": (191, 276, 63, 2, "9a6d59a6eb9a82c4"),
