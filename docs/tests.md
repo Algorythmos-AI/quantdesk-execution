@@ -2517,6 +2517,21 @@ unit/test_filled_answer.py, the broker's answer to a sell already says what it f
 - `test_db7_a_second_closer_never_sells_the_lot_of_another_trade_as_its_own`
 - `test_db7_an_engines_exit_posted_again_after_a_filled_answer_is_a_duplicate_and_sells_nothing`
 
+unit/test_told_between_polls.py, what the outbox knows as sold is booked before a sell or a stop is decided (DB-8):
+
+- `test_db8_an_intent_after_a_sale_the_stream_told_sends_nothing`
+- `test_db8_an_intent_after_a_part_the_stream_told_works_on_the_rest_alone`
+- `test_db8_a_closer_or_a_new_stop_of_this_service_knows_what_was_told`
+- `test_db8_a_sale_the_stream_told_while_the_gateway_was_busy_is_not_sold_again`
+- `test_db8_an_intent_after_a_told_sale_leaves_another_trade_its_lot_and_its_stop`
+- `test_db8_a_flatten_with_no_quote_after_a_told_sale_pages_nothing`
+- `test_db8_an_intent_before_the_first_poll_of_a_new_start_knows_what_was_told`
+- `test_db8_an_intent_whose_booking_fails_sends_nothing_and_is_answered`
+- `test_db8_shares_the_stop_of_their_own_entry_sold_are_not_sold_again`
+- `test_db8_a_stop_the_exit_itself_finds_filled_is_booked_before_the_sell_is_sized`
+- `test_db8_a_stop_the_exit_itself_finds_filled_in_part_leaves_the_rest_to_it`
+- `test_db8_every_function_that_sends_a_sell_or_a_stop_books_first`
+
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 
 - `test_db3_a_cancel_our_own_budget_refuses_on_an_ordinary_day_goes_on_as_before_the_rule`

@@ -93,6 +93,8 @@ the entry is refused (`BROKER_REJECTED_<http status>` or `NOT_PLACED`); not know
 - The answer to an `exit` or `flatten`: when the broker's own answer to the sell already says that all of the trade's lots
   are sold, it is `"flat": true, "state": "closed"` at once, also when no price is told yet (DB-7). Before, it was
   `"flat": false, "state": "exiting"` until the next poll. With a part sold it still is.
+  It is the same when the lots were sold since the last poll, by an earlier exit or by the stop, and the stream has told it
+  (DB-8): nothing is sent and nothing is paged. A `protect` is then refused with `NOT_OPEN`.
 - `cancel` with `target_intent_id`: withdraw the target entry's working order (below).
 
 **Before any sell** the gateway reads the position fresh from the broker, sells at most its `qty_available`, and never
