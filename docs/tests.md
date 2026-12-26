@@ -2543,6 +2543,13 @@ unit/test_answer_wrong_shape.py, the broker answers with JSON that is no order (
 - `test_lo22_a_stop_whose_answer_is_no_order_is_the_trades_stop`
 - `test_lo22_an_entry_whose_answer_is_no_order_is_worked_like_any_other`
 - `test_lo22_no_poll_dies_of_a_row_whose_legs_are_a_number`
+- `test_lo22_a_sell_whose_lookup_is_no_order_either_is_the_only_one`
+- `test_lo22_an_entry_or_a_stop_whose_lookup_is_no_order_either_leaves_the_lot_under_its_stop`
+- `test_lo22_no_poll_dies_of_the_lookup_of_an_order_that_is_not_settled`
+- `test_lo22_a_close_goes_on_when_the_read_of_its_stop_turns_into_no_order_after_the_cancel`
+- `test_lo22_a_sell_that_finds_no_buyer_meanwhile_never_leaves_the_lot_bare_for_long`
+- `test_lo22_while_the_read_of_the_resting_stop_is_no_order_the_stop_rests_and_the_lot_is_sold_once_after`
+- `test_lo22_each_answer_to_a_lookup_keeps_its_own_meaning`
 
 unit/test_ordinary_nights.py, seeded nights on which the store answers, compared with what they did before the rule:
 

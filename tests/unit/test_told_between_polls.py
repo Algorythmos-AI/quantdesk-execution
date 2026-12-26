@@ -342,7 +342,8 @@ def test_db8_a_stop_the_exit_itself_finds_filled_in_part_leaves_the_rest_to_it(
 
 # ---- no other way to send ------------------------------------------------------------------------------------------
 def test_db8_every_function_that_sends_a_sell_or_a_stop_books_first() -> None:
-    """A new way to send one must begin with the rule (`_book_told`), or be called only by one that does."""
+    """A new way to send one must begin with the rule (`_book_told`), or be called only by one that does. A send through
+    another name (`x = self.s.send; x(...)`) is not seen."""
     root = Path(quantdesk_execution.__file__).parent
     calls: dict[str, set[str]] = {}
     books: dict[str, int] = {}

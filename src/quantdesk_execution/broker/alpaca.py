@@ -497,7 +497,10 @@ class AlpacaBroker:
             return None
         if not isinstance(o, Mapping) or str(o.get(key, "")) != asked:
             raise TransportError("ANOTHER_ORDER")
-        return parse_order(o)
+        try:
+            return parse_order(o)
+        except (ValueError, AttributeError, TypeError) as e:  # its id is right and the rest is no order
+            raise TransportError("BAD_ORDER") from e
 
     def fills(self, date: dt.date) -> list[Fill]:
         out = FillRows()

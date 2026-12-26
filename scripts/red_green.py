@@ -14254,6 +14254,88 @@ BREAKS += [
         ),
     ),
     b(
+        "LO-22",
+        f"{WS}::test_lo22_a_sell_whose_lookup_is_no_order_either_is_the_only_one[exit-10 s-late-lax]",
+        "broker/alpaca.py",
+        "a lookup that is no order breaks the send of a sell",
+        (
+            "        except (ValueError, AttributeError, TypeError) as e:  # its id is right",
+            "        except ValueError as e:  # its id is right",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_an_entry_or_a_stop_whose_lookup_is_no_order_either_leaves_the_lot_under_its_stop[entry-10 s-lax]",
+        "broker/alpaca.py",
+        "a lookup that is no order gives up an entry the broker took",
+        (
+            "        except (ValueError, AttributeError, TypeError) as e:  # its id is right",
+            "        except ValueError as e:  # its id is right",
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_no_poll_dies_of_the_lookup_of_an_order_that_is_not_settled[10 s]",
+        "broker/alpaca.py",
+        "every poll dies of a lookup that is no order",
+        (
+            "        except (ValueError, AttributeError, TypeError) as e:  # its id is right",
+            "        except ValueError as e:  # its id is right",
+        ),
+    ),
+    # The limit of this one: a sell that finds no buyer can go round the loop more often under the fault (measured: at most
+    # 19.4 s more in 200 s with neither stop nor sell, no single gap longer than 12.4 s).
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_a_close_goes_on_when_the_read_of_its_stop_turns_into_no_order_after_the_cancel[exit-lax late-60 s-3.0]",
+        "broker/alpaca.py",
+        "an exit whose stop's read is no order after the cancel leaves the lot with neither stop nor sell",
+        (
+            '            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+            '            if key == "id":\n                raise\n            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_a_close_goes_on_when_the_read_of_its_stop_turns_into_no_order_after_the_cancel[kill-strict true-to the end-8.0]",
+        "broker/alpaca.py",
+        "a kill whose stop's read is no order after the cancel never sells",
+        (
+            '            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+            '            if key == "id":\n                raise\n            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_while_the_read_of_the_resting_stop_is_no_order_the_stop_rests_and_the_lot_is_sold_once_after[flatten-60.0]",
+        "broker/alpaca.py",
+        "an engine's flatten breaks at the read of its stop",
+        (
+            '            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+            '            if key == "id":\n                raise\n            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_a_sell_that_finds_no_buyer_meanwhile_never_leaves_the_lot_bare_for_long[exit-60 s-3.0]",
+        "broker/alpaca.py",
+        "with no buyer the lot has neither stop nor sell for as long as the read is no order",
+        (
+            '            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+            '            if key == "id":\n                raise\n            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+        ),
+    ),
+    b(
+        "LO-22",
+        f"{WS}::test_lo22_each_answer_to_a_lookup_keeps_its_own_meaning[get-no order]",
+        "broker/alpaca.py",
+        "the read by the broker's id falls over an answer that is no order",
+        (
+            '            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+            '            if key == "id":\n                raise\n            raise TransportError("BAD_ORDER") from e\n\n    def fills',
+        ),
+    ),
+    b(
         "DB-3",
         f"{LD}::test_db3_an_engine_that_raises_its_stop_too_late_to_undo_it_leaves_the_old_one_resting[72.0]",
         "oms/sender.py",
