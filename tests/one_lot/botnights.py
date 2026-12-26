@@ -1,0 +1,214 @@
+"""Random nights of the REAL bot and the real order service over the real adapter (its call budget), one contract.
+botnights.py <first seed> <how many> <strict|lax>. One json line a night. Faults start at or after the purchase and end at the
+latest 460 s after it; then about 12 healthy minutes or more. SHOW=1 prints orders and notes."""
+import datetime as dt
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import quantdesk_execution
+import quantdesk_options_clone
+from doubles import rig as rigmod
+from probe_s4_net import NetRig, h
+from quantdesk_execution.broker.stream import TradeUpdate
+
+LOST = ["before", "after", "late_arrival"]
+CODES = [403, 404, 422, 429, 500, 503]
+KINDS = ("id", "cid", "open", "list", "positions", "position", "place", "cancel", "account")
+PROFILES = ("ids", "lossy", "refused", "wrong", "lists", "mix", "flicker", "quiet")
+
+
+class R(NetRig):
+    first_buy = None  # told of the first purchase asked
+
+    def answer(self, q):
+        if q.method == "POST" and self.first_buy is not None:
+            b = json.loads(q.content)
+            if b.get("side") == "buy":
+                told, self.first_buy = self.first_buy, None
+                told(b)
+        return super().answer(q)
+
+
+rigmod.Rig = R
+from tests.night import faulted  # noqa: E402
+
+
+def night(seed, lax, tmp):
+    g = h("bot", seed)
+    prof, bucket, p = PROFILES[seed % len(PROFILES)], g.choice([4, 10, 30, 90]), g.choice([0.15, 0.3, 0.6])
+    begin, length = g.choice([0, 0, 3, 20, 60]), g.choice([60, 200, 400])
+    slow, delay, latency = g.choice([0.0, 0.0, 0.5, 5.0]), g.choice([6, 30, 60, 100, 200]), g.choice([0.0, 0.0, 1.0, 8.0])
+    live, fill_after = g.random() < 0.5, g.choice([0, 0, 2, 10])
+    kill = g.uniform(5, 460) if g.random() < 0.35 else None
+    dies = (g.uniform(1, 460), g.choice([1, 10, 40])) if g.random() < 0.35 else None
+    shape, turn = g.choice(["flat", "fall", "crash", "rise", "saw"]), g.uniform(5, 500)
+    n = faulted.FaultedNight(tmp)
+    r = n.rig
+    r.lax = lax
+    t0, sym = [None], [None]
+
+    def at():
+        return -1e9 if t0[0] is None else (r.clock() - t0[0]).total_seconds()
+
+    def first(b):
+        t0[0], sym[0], lim = r.clock(), b["symbol"], float(b["limit_price"])
+        r.slow, r.place_delay, r.cancel_latency = slow, delay, latency
+        base = lim - 0.04
+
+        def bid(_t):
+            a = at() - turn
+            if a <= 0 or shape == "flat":
+                return base
+            if shape == "fall":
+                return max(base * (1 - a / 200), 0.05)
+            if shape == "crash":
+                return base * 0.5
+            if shape == "rise":
+                return base * (1 + a / 300)
+            return base * (1 + 0.45 * (1 if int(a // 40) % 2 else -1) * min(a / 200, 1))
+
+        n.script.bid_paths[sym[0]] = bid
+
+    r.first_buy = first
+
+    def fault(kind, key):
+        a = at()
+        if t0[0] is None or kind not in KINDS or not begin <= a <= begin + length or prof == "quiet":
+            return None
+        x = h("f", seed, kind, int(a // bucket))
+        on = x.random() < p
+        if prof in ("ids", "flicker") and kind in ("id", "cid"):
+            return x.choice(["before", 504, None])
+        if prof == "lists":
+            if kind in ("id", "cid"):
+                return 504 if h("i", seed, int(a // (bucket * 6))).random() < 0.6 else None
+            if kind in ("open", "list"):
+                return x.choice(["stale", "short", "reversed", "no_newest", "twice", 504]) if on else None
+            if kind == "positions":
+                return "stale" if on else None
+        if not on:
+            return None
+        if prof in ("ids", "flicker", "lists"):
+            return x.choice(LOST) if kind == "place" else x.choice(LOST[:2]) if kind == "cancel" else None
+        if prof == "lossy":
+            return x.choice(LOST if kind == "place" else LOST[:2])
+        if prof == "refused":
+            return x.choice(CODES)
+        if prof == "wrong":
+            return x.choice(["wrong", "twice", None])
+        return x.choice([*LOST, *CODES, "wrong", "twice", "stale", "short", "no_newest"])
+
+    r.fault = fault
+    real_match = n.match
+
+    def match():  # an order fills at the earliest `fill_after` s after it came in
+        young = [o for o in n.b.orders.values() if o.submitted_at and (r.clock() - o.submitted_at).total_seconds() < fill_after]
+        kept = [(o, o.status) for o in young if n.x.statuses.can_fill(o.status)]
+        for o, _ in kept:
+            o.status = "held"
+        real_match()
+        for o, s in kept:
+            o.status = s
+
+    m = {"low": 0, "bare": 0.0, "longest": 0.0, "over": 0.0, "left": 0.0, "last": None, "bought": 0}
+    first_page, seen, told, killed, eps, on = {}, [0], {}, [False], [], [None]
+
+    def look():
+        if t0[0] is None:
+            seen[0] = len(r.pages)
+            return
+        a = at()
+        d, m["last"] = (0 if m["last"] is None else a - m["last"]), a
+        if kill is not None and not killed[0] and a >= kill:
+            killed[0] = True
+            r.kill(3)
+        held = int(n.b.pos.get(sym[0], [0])[0])
+        out = sum(o.qty - o.filled for o in n.b.working(sym[0]) if o.status != "held")
+        m["low"] = min(m["low"], held)
+        bare = held > out
+        m["bare"] += d if bare else 0
+        m["over"] += d if out > held > 0 else 0
+        m["left"] = m["left"] + d if held <= 0 < out else 0.0
+        if bare and on[0] is None:
+            on[0] = a
+        if not bare and on[0] is not None:
+            eps.append([round(on[0]), round(a - on[0])])
+            on[0] = None
+        for x in r.pages[seen[0] :]:
+            first_page.setdefault(x.split("_T")[0], round(a))
+        seen[0] = len(r.pages)
+        if live:
+            for o in list(n.b.orders.values()):
+                now = (o.status, o.filled)
+                if told.get(o.id) != now:
+                    told[o.id] = now
+                    ev = {"canceled": "canceled", "filled": "fill", "expired": "expired"}.get(o.status, "new")
+                    r.gw._stream_q.append(TradeUpdate(ev, n.b.view(o), None, 0, None, "", ""))
+
+    n.match = match
+    n.clock.on_sleep[:] = [f for f in n.clock.on_sleep if getattr(f, "__func__", f) is not getattr(real_match, "__func__", real_match)] + [match]
+    r.on_time.append(look)
+    if dies:
+        n.down_s = dies[1]
+        due = [True]
+        poll = n.gateway_poll
+
+        def gateway_poll():
+            if due[0] and at() >= dies[0]:
+                due[0] = False
+                n._died()
+            return poll()
+
+        n.gateway_poll = gateway_poll
+    n.run(until="10:46", arm_at=faulted.ARMED_AT)
+    look()
+    held = int(n.b.pos.get(sym[0], [0])[0]) if sym[0] else 0
+    buys = sum(o.filled for o in n.b.orders.values() if o.side == "buy")
+    sells = sum(o.filled for o in n.b.orders.values() if o.side == "sell")
+    out = sum(o.qty - o.filled for o in n.b.working(sym[0]) if o.status != "held") if sym[0] else 0
+    if on[0] is not None:
+        eps.append([round(on[0]), round(at() - on[0]), "to the end"])
+    if os.environ.get("SHOW"):
+        ev = [(c[0], "CALL", *c[1:]) for c in r.calls if t0[0] and c[0] >= t0[0] and c[1] not in ("account", "clock", "calendar", "positions", "open")]
+        ev += [(dt.datetime.fromisoformat(x[0]), "NOTE", *x[1:]) for t in r.oms.trades.values() for x in t.notes]
+        for e in sorted(ev, key=lambda z: z[0]):
+            print(round((e[0] - t0[0]).total_seconds(), 1), *e[1:])
+        for o in n.b.orders.values():
+            print("ORDER", o.id, o.side, o.type, o.qty, o.status, o.filled, round((o.submitted_at - t0[0]).total_seconds(), 1), o.limit, o.stop, o.avg)
+    return {
+        "seed": seed, "prof": prof, "lax": lax, "bucket": bucket, "p": p, "begin": begin, "len": length, "slow": slow, "delay": delay, "latency": latency,
+        "live": live, "fill_after": fill_after, "kill": kill and round(kill), "dies": dies and [round(dies[0]), dies[1]], "shape": shape, "turn": round(turn),
+        "asked": t0[0] is not None, "buys": buys, "sells": sells, "low": m["low"], "end": [held, out], "bare": round(m["bare"]), "eps": eps, "over": round(m["over"]),
+        "left_end": round(m["left"]), "secs": round(at()), "trades": [[t.state, t.held, t.exit_reason] for t in r.oms.trades.values()],
+        "bot": [[x.active, x.fill, x.exit_reason] for x in n.r.plans] if n.r else None, "pages": first_page, "bot_pages": len(n.pages.keys()),
+        "refused": r.budget.refused, "errors": n.seen.poll_failures[:2] + n.seen.loop_errors[:2], "gw_err": len(n.seen.poll_failures),
+        "armed": n.rig.gw.arming is not None,
+    }
+
+
+print("CODE", Path(quantdesk_execution.__file__).resolve().parents[2].name, Path(quantdesk_options_clone.__file__).resolve().parents[2].name, flush=True)
+a, count, lax = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3] == "lax"
+w = time.time()
+sink = sys.stdout
+for s in range(a, a + count):
+    d = Path(tempfile.mkdtemp(prefix="bn-"))
+    try:
+        if not os.environ.get("SHOW"):
+            sys.stdout = open(os.devnull, "w")  # noqa: SIM115
+        try:
+            o = night(s, lax, d)
+        finally:
+            sys.stdout = sink
+        print("N " + json.dumps(o), flush=True)
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        sys.stdout = sink
+        print("RIGERROR", s, type(e).__name__, str(e)[:200], traceback.format_exc()[-500:].replace("\n", " / "), flush=True)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+print("SECS", round(time.time() - w, 1))
