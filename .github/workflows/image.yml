@@ -1,0 +1,22 @@
+name: image
+on: [pull_request]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - env:
+          T: ${{ github.token }}
+        run: printf '%s' "$T" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - run: |
+          set -euo pipefail
+          images/image-files.sh execution ghcr.io/algorythmos-ai/quantdesk-execution@sha256:3020a711ed037d0002763c4d8b24857fdaee01783840d1c2b1ddcfbffded9c95 30b4d4c48ea533903a986791bb6c3ae25d7b3be8 db5e66423dca270d1eaa9dfe43797cf0a27661e0
+          set +e; docker run --rm --network none ghcr.io/algorythmos-ai/quantdesk-execution@sha256:3020a711ed037d0002763c4d8b24857fdaee01783840d1c2b1ddcfbffded9c95 serve; code=$?; set -e; [[ $code == 3 ]] && echo 'same: without secrets the order service stops itself (3)'
+      - if: always()
+        run: docker logout ghcr.io || true
