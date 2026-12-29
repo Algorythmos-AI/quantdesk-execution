@@ -11846,7 +11846,8 @@ BREAKS += [
         "gateway.py",
         "a read that raises is not timed",
         (
-            "        try:\n            return call()\n        finally:\n            self._view_reads",
+            "        try:\n            return call()\n        except TransportError as e:\n"
+            "            unsent = e.args[:1] in NOT_SENT\n            raise\n        finally:\n            self._view_reads",
             "        if True:\n            got = call()\n            self._view_reads",
         ),
         (
@@ -13813,6 +13814,34 @@ BREAKS += [
         "risk/database_lost.py",
         "the last guard and the cut-off are gone: an exit goes at any time of the outage",
         ("        return age + wait_s + ahead", "        return False and age + wait_s + ahead"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_read_the_adapter_did_not_make_says_nothing_of_the_broker[the view-BACKING_OFF]",
+        "gateway.py",
+        "a read of the view refused unsent counts as a quick call",
+        ("            unsent = e.args[:1] in NOT_SENT", "            unsent = e.args[:1] == ()"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_read_the_adapter_did_not_make_says_nothing_of_the_broker[an exit-RATE_BUDGET]",
+        "risk/database_lost.py",
+        "a read of an exit refused unsent counts as a quick call",
+        ("            unsent = e.args[:1] in NOT_SENT", "            unsent = e.args[:1] == ()"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_list_refused_after_a_slow_first_page_counts_as_a_slow_call",
+        "risk/database_lost.py",
+        "the time a refused list did take is lost",
+        ("        if not unsent or seconds > self._pace_s():", "        if not unsent:"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_two_trades_after_a_slow_reply_keep_their_stops_when_the_broker_turns_slow[51]",
+        "risk/database_lost.py",
+        "with two trades a slow call is forgotten too",
+        ("        if part or self._way_back_calls() > TAKE_BACK_CALLS:", "        if part:"),
     ),
     b(
         "DB-3",
