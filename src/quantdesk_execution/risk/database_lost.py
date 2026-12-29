@@ -355,10 +355,19 @@ class DatabaseLost(Outage):
             t.exit_hold_until = ""
             oms.protect(t, self.gw.positions, self.gw.open_orders)
 
+    def _is_kept(self, t: Trade) -> bool:
+        """Read back since the cut-off, and still its stop with no cancel out. The cut-off can move back later once a slow
+        call is forgotten: an exit then takes that stop away after all, and it must be put back, or told, anew."""
+        stop = t.stop_broker_id
+        if not stop or self._kept.get(t.trade_id) != stop:
+            return False
+        oms = self.gw.oms
+        return not any(oms._cancel_asked(i) for i in [stop, *(x.broker_id or "" for x in oms._stop_legs(t))])
+
     def _put_back(self, t: Trade) -> None:
         gw, oms = self.gw, self.gw.oms
         working = oms._working_sell(t) is not None
-        if not working and t.stop_broker_id and self._kept.get(t.trade_id) == t.stop_broker_id:
+        if not working and self._is_kept(t):
             return
         self._tried.add(t.trade_id)
         self._bare.add(t.trade_id)
@@ -568,7 +577,8 @@ class DatabaseLost(Outage):
 
     def _report(self) -> None:
         self._each(self._active(self._bare), self._report_bare)
-        self._each(self._active(set(self._kept) - self._bare), lambda t: self._say(t, STOP_KEPT))
+        kept = [t for t in self._active(set(self._kept) - self._bare) if self._is_kept(t)]
+        self._each(kept, lambda t: self._say(t, STOP_KEPT))
 
     def _report_bare(self, t: Trade) -> None:
         over = (self.gw.lease.unrenewed_s() or 0.0) >= self.gw.lease.window_s

@@ -12,9 +12,9 @@ import pytest
 from quantdesk_core.clock import ET
 
 from doubles.rig import OCC
-from quantdesk_execution.broker.base import CALL_CONNECT_S, CALL_READ_S, TransportError
+from quantdesk_execution.broker.base import CALL_CONNECT_S, CALL_READ_S, BrokerRejected, TransportError
 from quantdesk_execution.risk.database_lost import CUT_OFF_S
-from unit.test_database_lost import WINDOW_S, Sim
+from unit.test_database_lost import CALLS, WINDOW_S, Sim
 
 LONGEST_S = CALL_CONNECT_S + CALL_READ_S
 
@@ -29,6 +29,16 @@ class Slow(Sim):
         self.started: list[float] = []
         for name in ("place", "cancel"):
             self._note(name)
+        self.false_kept: list[float] = []  # when "stop kept" was paged without a stop for every lot at the broker
+        tpage = self.r.gw.oms._tpage
+
+        def paged(t: Any, code: str) -> Any:
+            stops = sum(x.qty - x.filled for x in self.r.b.working(t.symbol) if x.type == "stop" and x.side == "sell")
+            if "STOP_KEPT" in code and stops < self.r.b.held_qty(t.symbol):
+                self.false_kept.append(self.age)
+            return tpage(t, code)
+
+        self.r.gw.oms._tpage = paged  # type: ignore[method-assign]
 
     def _position(self, symbol: str) -> Any:
         self.r.clock.t += dt.timedelta(seconds=self.call_s(self.age, "position"))
@@ -43,6 +53,22 @@ class Slow(Sim):
             return real(*a, **k)
 
         setattr(self.r.b, name, call)
+
+    def silent_once_bare(self) -> None:
+        """From the moment this process has taken the stop away the broker answers nothing, 10 s a call."""
+        gone = [False]
+        for name in CALLS:
+            real = getattr(self.r.b, name)
+
+            def call(*a: Any, real: Any = real, **k: Any) -> Any:
+                if self.store.down and not self.working("stop"):
+                    gone[0] = True
+                if gone[0]:
+                    self.r.clock.t += dt.timedelta(seconds=10)
+                    raise TransportError("ReadTimeout", no_answer=True)
+                return real(*a, **k)
+
+            setattr(self.r.b, name, call)
 
     def lose(self) -> None:
         super().lose()
@@ -228,3 +254,137 @@ def test_db3_a_broker_with_a_slow_call_now_and_then_never_ends_without_the_stop(
         s.call_s = f
         s.run(WINDOW_S + 40)
         assert s.stop_rests() and max(s.started, default=0.0) < WINDOW_S, phase
+
+
+# ---- "stop kept" is paged only while the stop rests: the cut-off can move back later once a slow reply is forgotten ------
+def _bare_to_page(s: Slow) -> float:
+    """Seconds from the stop's cancel to the page that the trade has none; the broker falls silent in between."""
+    s.silent_once_bare()
+    gone, seen = s.sent("cancel", "stop"), s.paged("DATABASE_LOST_NO_STOP")
+    while not seen and s.age < 600:
+        s.poll()
+        gone, seen = s.sent("cancel", "stop"), s.paged("DATABASE_LOST_NO_STOP")
+    assert seen and gone and not s.stop_rests()
+    return s.age - gone[-1]
+
+
+@pytest.mark.parametrize("call_s", [6.0, 10.0, LONGEST_S])
+@pytest.mark.parametrize("buyer", [True, False])
+def test_db3_a_stop_is_told_as_kept_only_while_it_rests(tmp_path: Path, buyer: bool, call_s: float) -> None:
+    for at in range(0, 70, 2):
+        s = Slow(tmp_path / str(at))
+        s.sells_fill = buyer
+        s.lose()
+        s.call_s = one_slow(at, call_s)
+        s.run(WINDOW_S + 40)
+        assert s.false_kept == [], at
+        assert s.t.held == 0 or (s.stop_rests() and s.paged("DATABASE_LOST_STOP_KEPT") == 1), at
+
+
+@pytest.mark.parametrize("call_s", [6.0, 10.0])
+def test_db3_a_trade_without_a_stop_is_paged_as_early_after_a_slow_reply_as_without_one(
+    tmp_path: Path, call_s: float
+) -> None:
+    ref = Slow(tmp_path / "ref")
+    ref.lose()
+    usual = _bare_to_page(ref)
+    for at in range(0, 45, 2):
+        s = Slow(tmp_path / str(at))
+        s.lose()
+        s.call_s = one_slow(at, call_s)
+        assert _bare_to_page(s) <= usual + 15 and s.false_kept == [], at
+
+
+@pytest.mark.parametrize("what", ["exit", "flatten", "part", "kill 3"])
+def test_db3_a_kept_stop_that_another_close_takes_is_told_as_kept_only_once_it_rests_again(
+    tmp_path: Path, what: str
+) -> None:
+    for early in (20.0, 36.0, 44.0):
+        for at in range(40, 70, 3):
+            s = Slow(tmp_path / f"{early}-{at}", lots=2)
+            s.lose()
+            s.call_s = one_slow(early, 10.0)
+
+            def act(s: Slow = s) -> None:
+                if what == "kill 3":
+                    s.r.kill(3, "options_clone")
+                    return
+                kind, limit = ("flatten", None) if what == "flatten" else ("exit", 1.9)
+                qty = 1 if what == "part" else 2
+                s.r.submit(
+                    s.r.intent(
+                        kind, engine="options_clone", option=True, qty=qty, limit=limit, stop=None, reason="TARGET"
+                    )
+                )
+
+            s.at = [(float(at), act)]
+            s.run(WINDOW_S + 40)
+            assert s.false_kept == [] and s.stop_rests(2), (early, at)
+
+
+def test_db3_with_the_sessions_end_in_the_outage_a_stop_is_told_as_kept_only_while_it_rests(tmp_path: Path) -> None:
+    for minute, second in ((49, 0), (49, 10), (49, 20), (49, 30)):
+        s = Slow(tmp_path / f"{second}", now=dt.datetime(2026, 12, 1, 15, minute, second, tzinfo=ET))
+        s.lose()
+        s.call_s = one_slow(20.0, 10.0)
+        s.run(WINDOW_S + 40)
+        assert s.false_kept == [] and s.stop_rests(), second
+
+
+def test_db3_with_two_trades_a_stop_is_told_as_kept_only_while_it_rests(tmp_path: Path) -> None:
+    """The slow reply came before the loss: it is forgotten, and the cut-off moves, 120 s after it."""
+    for ago in range(50, 80, 3):
+        s = Slow(tmp_path / str(ago))
+        s.r.entered(symbol="ABC", qty=1)
+        s.r.gw.database_lost.took(10.0)
+        s.run_for(ago)
+        s.lose()
+        s.run(WINDOW_S + 40)
+        assert s.false_kept == [], ago
+        assert all([x.type for x in s.r.b.working(t.symbol)] == ["stop"] for t in s.r.oms.active()), ago
+
+
+def test_db3_in_a_second_outage_a_stop_is_told_as_kept_only_while_it_rests(tmp_path: Path) -> None:
+    for at in range(0, 45, 4):
+        s = Slow(tmp_path / str(at))
+        for early in (20.0, float(at)):
+            s.lose()
+            s.call_s = one_slow(early, 10.0)
+            s.run(WINDOW_S)
+            assert s.false_kept == [] and s.stop_rests(), at
+            s.store.down = False
+            s.run_for(30)
+        assert s.paged("DATABASE_LOST_STOP_KEPT_T1") == s.paged("DATABASE_LOST_STOP_KEPT_2_T1") == 1
+
+
+def test_db3_a_stop_whose_cancel_the_broker_refuses_is_still_kept(tmp_path: Path) -> None:
+    s = Slow(tmp_path)
+    s.lose()
+    s.call_s = one_slow(20.0, 10.0)
+
+    def refuse(_broker_id: str, **_k: Any) -> None:
+        raise BrokerRejected(422, "not now")
+
+    s.r.b.cancel = refuse  # type: ignore[method-assign,assignment]
+    s.run(WINDOW_S + 40)
+    assert s.stop_rests() and s.sent("place") == [] and s.false_kept == []
+    assert s.paged("DATABASE_LOST_STOP_KEPT") == 1 and s.paged("DATABASE_LOST_NO_STOP") == 0
+
+
+# ---- the measure itself --------------------------------------------------------------------------------------------
+def test_db3_the_quick_calls_of_an_exit_count(tmp_path: Path) -> None:
+    rule = Slow(tmp_path).r.gw.database_lost
+    rule.took(10.0)
+    for _ in range(5):
+        rule.timed(lambda: None)
+    assert rule.cut_off_s() == CUT_OFF_S
+
+
+def test_db3_for_a_part_the_cut_off_itself_is_the_careful_one(tmp_path: Path) -> None:
+    s = Slow(tmp_path, lots=2)
+    s.lose()
+    s.run(45)
+    _then_quick(s)
+    rule = s.r.gw.database_lost
+    assert (rule.cut_off_s(True), rule.cut_off_s()) == (35, CUT_OFF_S)
+    assert rule.late(at_once=True) and not rule.late()
