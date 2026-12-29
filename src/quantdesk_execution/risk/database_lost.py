@@ -13,8 +13,11 @@ last good renewal (lease/lease.py). After that it sends nothing, and another gat
 
 The cut-off is the earlier of CUT_OFF_S and what the broker allows: the window's end, less SPARE_S, less BETWEEN_S
 (what a poll does besides calling the broker), less TAKE_BACK_CALLS calls for each trade held, each as long as the
-SLOWEST broker call of the last RECENT_S. A cancel or a sell needs its own calls before the cut-off too. With a broker
-too slow for that the stop is never touched. The cut-off is in force from FAILED_RENEWALS missed renewals, or
+SLOWEST of the broker's last SELL_CALLS calls. A cancel or a sell needs its own calls before the cut-off too. With a
+broker too slow for that the stop is never touched. One slow call is forgotten once as many as an exit makes have been
+quick: with one trade CUT_OFF_S by itself leaves the time to rest the stop, however slow the broker turns. That does not
+hold for more trades, a trade with a second stop, or the sale of a part: there the slowest call of the last RECENT_S
+counts. The cut-off is in force from FAILED_RENEWALS missed renewals, or
 START_S, whichever comes first: also before the close starts.
 
 An engine's exit or flatten that the cut-off held back sent nothing: it is accepted, not flat, and says so (`held`). It
@@ -53,7 +56,7 @@ from quantdesk_execution.broker.base import CALL_READ_S, TransportError
 from quantdesk_execution.broker.budget import WAY_BACK_CALLS
 from quantdesk_execution.lease.lease import LOST_S
 from quantdesk_execution.oms.manager import DATABASE_LOST, HELD_DATABASE_LOST
-from quantdesk_execution.oms.sender import Outage
+from quantdesk_execution.oms.sender import SELL_CALLS, Outage
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import Quote
 
@@ -63,6 +66,8 @@ if TYPE_CHECKING:
 KIND: Final = "database_lost"
 START_S: Final = LOST_S  # 45 s
 FAILED_RENEWALS: Final = 3
+# no later than this for one trade: a stop's cancel or a sell sent now, and the two calls after it, each as long as a
+# call can take (CALL_CONNECT_S and CALL_READ_S, 39.2 s in all), and the stop is still sent inside the window
 CUT_OFF_S: Final = 70.0
 SPARE_S: Final = 20.0
 # a failed renewal (2 s), the wait between two polls (2 s) and a cancel that takes a moment to land (1 s)
@@ -127,7 +132,7 @@ class DatabaseLost(Outage):
         age = lease.unrenewed_s()
         if age is None or (not at_once and self._failed < FAILED_RENEWALS and age < START_S):
             return False
-        return age + wait_s + ahead * self._call_s() >= self.cut_off_s()
+        return age + wait_s + ahead * self._pace_s(at_once) >= self.cut_off_s(at_once)
 
     def keeps_trying(self, trade_id: str) -> bool:
         return self.late()
@@ -198,11 +203,22 @@ class DatabaseLost(Outage):
             self._calls.popleft()
         return max((s for _, s in self._calls), default=CALL_READ_S)
 
-    def cut_off_s(self) -> float:
+    def _pace_s(self, part: bool = False) -> float:
+        """How long each of the next calls is taken to last: the slowest of the last SELL_CALLS. Of the last RECENT_S
+        where CUT_OFF_S by itself does not leave the time to rest every stop again: for a part, or beside a second trade
+        or a second stop."""
+        slowest = self._call_s()
+        if part or self._way_back_calls() > TAKE_BACK_CALLS:
+            return slowest
+        return max((s for _, s in list(self._calls)[-SELL_CALLS:]), default=slowest)
+
+    def _way_back_calls(self) -> int:
         oms = self.gw.oms
         held = [t for t in oms.active() if t.held > 0]
-        calls = TAKE_BACK_CALLS * max(1, len(held)) + sum(oms.second_stop_calls(t) for t in held)
-        room = self.gw.lease.window_s - SPARE_S - BETWEEN_S - calls * self._call_s()
+        return TAKE_BACK_CALLS * max(1, len(held)) + sum(oms.second_stop_calls(t) for t in held)
+
+    def cut_off_s(self, part: bool = False) -> float:
+        room = self.gw.lease.window_s - SPARE_S - BETWEEN_S - self._way_back_calls() * self._pace_s(part)
         return min(CUT_OFF_S, room)
 
     # ---- the poll's three calls. None of them raises -------------------------------------------------------------
