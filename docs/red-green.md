@@ -2881,7 +2881,7 @@ This table comes from one run of all of them on the source of commit `0bf113d`, 
 | AUTOARM | `test_hook_the_other_environment_refuses_the_automatic_arming` | the chain's judgement of an automatic arming is not used (`gateway.py`) | yes | yes |
 | AUTOARM | `test_hook_the_take_and_a_refused_take_are_reported_to_the_api` | the chain is not told of the take (`gateway.py`) | yes | yes |
 | AUTOARM | `test_hook_an_entry_under_the_automatic_arming_is_refused_before_the_confirmation_and_makes_no_trade` | an entry is not held back until the confirmation (`gateway.py`) | yes | yes |
-| AUTOARM | `test_hook_first_night_an_entry_for_ten_is_one_contract` | the first night's quantity is the engine's (`gateway.py`) | yes | yes |
+| AUTOARM | `test_cap_the_owners_file_put_there_in_the_night_changes_no_quantity` | the quantity of a night taken with the cap is the engine's (`gateway.py`) | yes | yes |
 | AUTOARM | `test_hook_a_dropped_arming_writes_no_disarm_row_and_removes_the_armed_marker` | an unconfirmed arming is kept by the gateway (`gateway.py`) | yes | yes |
 | AUTOARM | `test_hook_a_dropped_arming_leaves_no_kept_answer_that_says_armed` | a kept answer still says armed when the arming is let go (`gateway.py`) | yes | yes |
 | AUTOARM | `test_hole_b_a_kill_between_the_take_and_the_confirmation_suspends` | a kill under an automatic arming does not disarm it (`gateway.py`) | yes | yes |
@@ -2938,7 +2938,7 @@ This table comes from one run of all of them on the source of commit `0bf113d`, 
 | AUTOARM | `test_cap_a_lifted_night_is_not_called_capped_after_a_restart` | the night's record does not keep that the cap was off (`auto_arm/night.py`) | yes | yes |
 | AUTOARM | `test_cap_the_owners_file_counts_from_the_next_arming_on` | the owner's file is never asked when an arming is taken (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_cap_the_owners_file_counts_from_the_next_arming_on` | the owner's file counts in the middle of a night (`auto_arm/chain.py`) | yes | yes |
-| AUTOARM | `test_cap_the_owners_file_counts_from_the_next_arming_on` | the owner's file taken away leaves the cap off (`auto_arm/chain.py`) | yes | yes |
+| AUTOARM | `test_cap_the_owners_file_taken_away_holds_the_chains_own_cap_at_once` | the owner's file taken away leaves the cap off (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_cap_the_owners_file_counts_from_the_next_arming_on` | an entry asks the owner's file and not the night's record (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_cap_a_restart_in_the_same_night_does_not_free_the_entry[True]` | after a restart the owner's file frees the night's entry (`auto_arm/chain.py`) | yes | yes |
 | AUTOARM | `test_chain_first_night_one_contract` | the quantity asks the owner's file and not the night's record (`auto_arm/chain.py`) | yes | yes |
@@ -3305,3 +3305,23 @@ This table comes from one run of all of them on the source of commit `0bf113d`, 
 | FV-2 | `test_fv2_a_damaged_file_never_brings_the_arming_back_armed[arming a number]` | a file whose arming is no text reads as whole (`gateway.py`) | yes | yes |
 | FV-2 | `test_fv2_a_file_damaged_before_an_arming_was_taken_does_not_disarm_it_at_the_next_start` | a damaged file stays under a new arming (`gateway.py`) | yes | yes |
 | FV-2 | `test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm` | a damaged file stays when the journal had the same disarm (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_an_entry_under_the_automatic_arming_counts_for_the_owners_arming[False]` | the gateway never asks for the one entry a day (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_an_entry_under_the_automatic_arming_counts_for_the_owners_arming[True]` | after a restart the day's entry is not refused (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_the_owners_arming_sends_one_contract` | the limit holds under the automatic arming alone (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_the_owners_arming_sends_one_contract` | the owner's arming is not cut to one contract (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_the_days_entry_counts_after_it_was_sold` | the count reads a folder the order service writes no trade to (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_an_entry_that_never_filled_counts` | an entry with no fill does not use the day (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_a_trade_still_open_from_an_earlier_day_counts[open]` | a trade open from an earlier day does not count (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_any_position_at_the_broker_counts[1]` | a position at the broker does not count (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_any_position_at_the_broker_counts[0.4]` | a fraction of a share is no position (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_any_working_buy_at_the_broker_counts` | a working buy at the broker does not count (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_a_broker_row_that_says_nothing_refuses[orders]` | an orders row that could not be read is no order (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_a_broker_row_that_says_nothing_refuses[positions]` | a positions row that could not be read is no position (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_a_trades_folder_that_cannot_be_listed_refuses` | a trades folder that cannot be listed is an unused day (`auto_arm/first_night.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_the_owners_file_after_a_clean_night_lifts_it_for_the_owners_arming_too` | the owner's file does not lift the limit (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_never_holds_a_sale_a_stop_or_a_kill[exit]` | the one entry a day refuses what is not an entry (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_never_holds_a_sale_a_stop_or_a_kill[flatten]` | the one entry a day refuses what is not an entry (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_never_holds_a_sale_a_stop_or_a_kill[raised_stop]` | the one entry a day refuses what is not an entry (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_one_entry_never_holds_a_sale_a_stop_or_a_kill[kill]` | the one entry a day holds a kill (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_hook_first_night_an_entry_for_ten_is_one_contract` | the first night's quantity is the engine's: neither the chain nor the gateway cuts it (`gateway.py`) | yes | yes |
+| ONE-ENTRY | `test_cap_the_owners_own_arming_has_it_too` | with a chain wired, the owner's arming has no one entry a day (`gateway.py`) | yes | yes |

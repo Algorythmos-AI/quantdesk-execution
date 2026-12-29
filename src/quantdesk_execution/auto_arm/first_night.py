@@ -14,7 +14,9 @@ a file or a folder that cannot be read: the limits hold. The file is asked when 
 in the night's record (`night.Night.capped`), so it counts from the next arming on. Taking the file away holds the limits
 at once.
 
-While they hold and the arming is the automatic one: quantity 1 at most (`cap`), and one entry a night.
+While they hold: quantity 1 at most (`cap`), and one entry a New York day, whoever armed. The gateway asks at every entry
+(`Gateway._entry`, `_one_entry_used`), and refuses it as well while a trade is open or the broker shows a position or a
+working buy. For the owner's own arming there is no night's record, so the owner's file counts there at once.
 The day's entries are counted from the order service's own trade files, so a restart cannot forget one. A trade
 file is written before its order is sent, and is kept whatever becomes of the order: an entry that was withdrawn,
 never filled or failed at the send is still the night's one. An entry refused before a trade file exists (before

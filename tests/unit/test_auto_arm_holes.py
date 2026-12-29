@@ -380,9 +380,10 @@ def test_hole_c1_no_confirmation_by_the_deadline_drops_the_arming_and_does_not_s
 
 
 def test_c1_the_owners_own_arming_is_not_held_for_a_confirmation(tmp_path: Path) -> None:
-    """PASSES today, and must keep passing: P6 belongs to the automatic arming only."""
+    """PASSES today, and must keep passing: P6 belongs to the automatic arming only. The limit of one entry a day holds
+    for both armings, so it is lifted here: this test is about the confirmation alone."""
     r = proto.rig(tmp_path)
-    r.arm(env="paper", issued_at=r.clock().isoformat())
+    r.arm(lift_one_entry=True, env="paper", issued_at=r.clock().isoformat())
     assert r.gw.armed() and r.gw.arming is not None and r.gw.arming.actor == "owner"
     _doc, res = enter(r, "ABC")
     assert res.status == "accepted", res.codes

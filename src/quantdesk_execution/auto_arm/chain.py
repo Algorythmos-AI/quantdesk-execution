@@ -12,7 +12,8 @@
                                    the marker says (`suspended`), on a thread of its own
     suspend(code)                  every disarm: the suspended marker
     entry_codes(arming)            before an entry is accepted: the confirm lock, the kill folder as it is now, and
-                                   one entry a night: the first, and every later one until the owner lifts it
+                                   one entry a night: the first, and every later one until the owner lifts it (the
+                                   gateway holds the same limit for every arming, also with no chain)
     cap_qty(arming, qty)           the one contract of the same nights
 
 The rules, in one place:
@@ -782,7 +783,8 @@ class Chain:
 
     # ---- every entry -------------------------------------------------------------------------------------------
     def entry_codes(self, arming: ArmingRecord | None) -> list[str]:
-        """Why an entry is refused under the automatic arming ([]: it is not). The owner's arming: never."""
+        """Why an entry is refused under the automatic arming ([]: it is not). The owner's arming: never here. The
+        one entry a day holds for both, in the gateway's own entry path (`Gateway._one_entry_used`)."""
         if arming is None:
             return self._spent_codes()
         if not take.is_auto(arming):

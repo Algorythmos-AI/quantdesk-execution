@@ -19,6 +19,7 @@ from quantdesk_core.kill import KillFiles, KillState
 from quantdesk_core.safety import AccountPolicy
 
 from doubles.fake_broker import ACCOUNT, FakeBroker
+from quantdesk_execution.auto_arm import first_night
 from quantdesk_execution.gateway import (
     PAGER_CHANNELS,
     PAGER_CHECK_FILE,
@@ -327,7 +328,23 @@ class Rig:
         ny = self.clock().astimezone(ET)
         return min(ny + dt.timedelta(hours=6), ny.replace(hour=16, minute=30, second=0, microsecond=0))
 
-    def arm(self, **over: Any) -> None:
+    lifts_one_entry = True  # what `arm()` does when it is not told: see `lift_one_entry`
+
+    def lift_one_entry(self) -> None:
+        """The state in which the limit of one entry a day, of one contract, is off: an earlier clean automatic night
+        on record, and the owner's own file."""
+        day = self.clock().astimezone(ET).date() - dt.timedelta(days=1)
+        first_night.write(self.data, first_night.PASSED, self.clock(), day)
+        cap = self.data / "policy" / first_night.CAP_FILE
+        cap.parent.mkdir(exist_ok=True)
+        cap.write_text("off")
+
+    def arm(self, *, lift_one_entry: Any = None, **over: Any) -> None:
+        """The owner's arming. By default the limit of one entry a day, of one contract, is lifted first, because most
+        tests here are about other rules and need several lots or trades. `lift_one_entry=False` arms with the limit
+        in force, as on a host without the owner's file (tests/unit/test_one_entry_every_arming.py)."""
+        if self.lifts_one_entry if lift_one_entry is None else lift_one_entry:
+            self.lift_one_entry()
         if (
             self.pager_verified
             and pager_check_passed(self.data, self.clock().astimezone(ET).date(), self.clock()) is None

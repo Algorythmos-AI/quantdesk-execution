@@ -351,7 +351,7 @@ other one is refused with `AUTO_FIRST_NIGHT_ONE_ENTRY` to the end of that New Yo
   engines do not have the folder.
 - **Take it off:** `echo off | sudo install -m 0644 -o root -g root /dev/stdin /srv/quantdesk/policy/auto-arm-cap`
 - **Put it back:** `sudo rm /srv/quantdesk/policy/auto-arm-cap`
-- **When:** the file is asked as the arming is taken, so it counts from the **next** automatic arming, never in the middle
+- **When:** for automatic arming the file is asked as the arming is taken, so it counts from the **next** one, never in the middle
   of a night. Put back, the cap holds at once. `capped` in the data folder's `auto-arm-night` says how tonight was taken.
 - **In doubt it stays on:** no file, an empty one, any other word, a link, no plain file, a file or a folder the service
   cannot read.
@@ -359,9 +359,16 @@ other one is refused with `AUTO_FIRST_NIGHT_ONE_ENTRY` to the end of that New Yo
   judged, what makes a night not clean and what then stays off are the same with it and without it.
 - **Going back to an order service from before this cap:** it reads the night's record, but knows no cap after a clean first
   night: from the next automatic arming on it takes more than one entry. Withdraw the standing yes first.
-- **It does not cover an arming you make by hand.** There your own figures hold (positions, budget, loss for a trade and
-  for the day), and the engine's own limits. The order service counts the positions the broker shows for the most
-  positions, not an entry that still works, so what keeps the engine to one at a time is the engine itself.
+- **An arming you make by hand has the same limit:** one entry a New York day, of one contract (one share, for a stock),
+  counted together with the entries of an automatic arming of that day. Your own figures (positions, budget, loss for a
+  trade and for the day) and the engine's own limits hold beside it.
+- **For every arming, an entry is also refused, with the same code,** while a trade of the order service is open from any
+  day, or the broker shows any position or any working buy, also one that is not ours (shares you were delivered are a
+  position). The same when the order service cannot list its trade files or cannot read a row of the broker's answer.
+- **The file for an arming by hand** is asked at every entry: put there, it counts at once, also for an arming already in
+  force. It needs a clean first night of automatic arming on record there too: where automatic arming has never run, the
+  limit stays, file or no file.
+- **It holds entries only.** Selling, a stop, a stop that is raised, a cancel and every kill go through as ever.
 - **The rehearsal's evidence does not show it:** `auto_first_night` with `passed` says that a first night was clean. It does
   not say that the cap is off.
 

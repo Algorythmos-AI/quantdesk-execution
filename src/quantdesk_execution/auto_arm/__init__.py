@@ -12,7 +12,7 @@ standing yes, and every way it keeps the next night off after a stop.
 """
 
 from quantdesk_execution.auto_arm import confirm, first_night, flat_view, marker, night, suspended, take
-from quantdesk_execution.auto_arm.chain import DROP, KILL, KILL_UNREADABLE, KILLS, Chain
+from quantdesk_execution.auto_arm.chain import DROP, KILL, KILL_UNREADABLE, KILLS, ONE_ENTRY, Chain
 from quantdesk_execution.auto_arm.take import is_auto, raw_is_auto
 
 __all__ = [
@@ -20,6 +20,7 @@ __all__ = [
     "KILL",
     "KILLS",
     "KILL_UNREADABLE",
+    "ONE_ENTRY",
     "Chain",
     "confirm",
     "first_night",

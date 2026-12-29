@@ -1,5 +1,5 @@
 """One entry a night, also after a clean first night: it stays, night after night, until the owner's own file takes it off, and
-that counts from the next arming on. One entry a night, whatever became of the first; the owner's own arming has none."""
+that counts from the next arming on. One entry a night, whatever became of the first, and under the owner's own arming too."""
 
 from __future__ import annotations
 
@@ -157,6 +157,27 @@ def test_cap_the_owners_file_counts_from_the_next_arming_on(tmp_path: Path) -> N
     assert ONE_ENTRY in _option(r, "QQQ261218C00020000")[1].codes
 
 
+def test_cap_the_owners_file_put_there_in_the_night_changes_no_quantity(tmp_path: Path) -> None:
+    """The night was taken with the cap: its one entry stays one contract, though the file would lift it now."""
+    r = _after_a_clean_first_night(tmp_path)
+    _armed(r)
+    proto.lift(r.data)
+    assert not first_night.capped(r.data, r.gw.ny_date()) and night.read(r.data).capped
+    _doc, res = _option(r, A, qty=2)
+    assert res.status == "accepted" and res.detail["qty"] == 1
+
+
+def test_cap_the_owners_file_taken_away_holds_the_chains_own_cap_at_once(tmp_path: Path) -> None:
+    """The chain by itself, without the gateway's own look at the file."""
+    r = _after_a_clean_first_night(tmp_path)
+    file = proto.lift(r.data)
+    _armed(r)
+    _working(r)
+    assert r.chain.entry_codes(r.gw.arming) == [] and r.chain.cap_qty(r.gw.arming, 2) == 2
+    file.unlink()
+    assert r.chain.entry_codes(r.gw.arming) == [ONE_ENTRY] and r.chain.cap_qty(r.gw.arming, 2) == 1
+
+
 def test_cap_a_night_the_version_before_took_is_capped(tmp_path: Path) -> None:
     """Its record has no `capped`. Taken over in the middle of the night, also with the owner's file there: one entry."""
     r = _after_a_clean_first_night(tmp_path)
@@ -221,15 +242,16 @@ def test_cap_a_mark_file_missing_or_damaged_keeps_one_entry_a_night(
     assert res.status == "refused" and ONE_ENTRY in res.codes
 
 
-def test_cap_the_owners_own_arming_has_none(tmp_path: Path) -> None:
-    """By hand it is his: his figures, the guard and the engine's own limits hold, not this cap."""
+def test_cap_the_owners_own_arming_has_it_too(tmp_path: Path) -> None:
+    """By hand the owner's own figures, the guard and the engine's own limits hold, and this cap as well."""
     r = _after_a_clean_first_night(tmp_path)
     r.arm(env="paper")
     assert r.gw.armed() and r.gw.arming.actor == "owner"
     r.clock.t = r.clock.t.replace(hour=10, minute=5)
     _polls(r, 2)
     _working(r)
-    assert _option(r, B)[1].status == "accepted"
+    res = _option(r, B)[1]
+    assert res.status == "refused" and res.codes == [ONE_ENTRY]
 
 
 # ---- the owner's file ------------------------------------------------------------------------------------------------

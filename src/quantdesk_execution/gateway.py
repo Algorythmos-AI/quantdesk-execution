@@ -482,7 +482,8 @@ class Gateway:
         self.positions: dict[str, Position] = {}
         self._positions_at: dt.datetime | None = None  # T3x: when the read that gave `positions` came back
         self.open_orders: list[BrokerOrder] = []
-        self._view_whole = False  # FW-1: whether every row of those two answers was read; for the flat view alone
+        # FW-1: whether every row of those two answers was read; for the flat view and the one entry a day
+        self._view_whole = False
         self.market_halt = True
         self.stream_healthy = False
         self._stream_down_since: float | None = None  # the first poll that found the stream not up (monotonic)
@@ -2774,6 +2775,9 @@ class Gateway:
         )
         d = guard.entry(ask, ctx, self.lim)
         off = [*self.auto.entry_codes(self.arming), *sorted(self.entries_off)]  # the confirm lock, the one entry
+        one_entry = auto_arm.first_night.capped(self.data_dir, self.ny_date())  # whoever armed; asked at every entry
+        if one_entry and self._one_entry_used():
+            off.append(auto_arm.ONE_ENTRY)
         if not self._clock_fresh():
             off.append("BROKER_CLOCK_STALE")  # P-CAL 12: no entry on a broker clock that is not being read
         off += self.standing.entry_codes()
@@ -2783,7 +2787,9 @@ class Gateway:
             return Result("refused", list(dict.fromkeys([*off, *d.codes])))
         if not d.ok or d.size is None:
             return Result("refused", list(d.codes) or ["SIZE_ZERO"])
-        qty = self.auto.cap_qty(self.arming, d.size.qty)  # the first automatic night: one contract
+        qty = self.auto.cap_qty(self.arming, d.size.qty)  # as the automatic night was taken: one contract
+        if one_entry:
+            qty = auto_arm.first_night.cap(qty)
         cid = client_order_id(intent["intent_id"], "entry", 0)
         req: OrderRequest
         if option:
@@ -2821,6 +2827,20 @@ class Gateway:
             self.oms.save(t)
             return Result("refused", [getattr(e, "code", "SEND_FAILED")])
         return self._entry_outcome(t)
+
+    def _one_entry_used(self) -> bool:
+        """The one entry of the New York day is used, or something is open already. For a new entry alone: no sale, stop
+        or kill asks it. Read from the order service's own trade files and from the view `_entry` has just taken:
+        a trade file of today (whatever became of it), a trade of ours still open from any day, a position or a
+        working buy at the broker, ours or not. A folder that cannot be listed, or a row of the broker's answers that
+        could not be read, is the limit reached."""
+        return (
+            auto_arm.first_night.one_entry_used(self.oms.store.root, self.ny_date(), self.engines)
+            or bool(self.oms.active())
+            or any(p.is_held for p in self.positions.values())
+            or any(o.side != "sell" for o in self.open_orders)
+            or not self._view_whole
+        )
 
     def _entry_outcome(self, t: Trade) -> Result:
         """202 only once the broker's answer is known (re-review E5): placed and working -> accepted; refused or
