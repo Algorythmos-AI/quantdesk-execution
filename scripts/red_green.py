@@ -28190,6 +28190,68 @@ BREAKS += [
 
 BREAKS += [
     b(
+        "BL-1",
+        "unit/test_broker_client_lines.py::test_client_lines_after_a_bad_time_the_next_read_and_the_next_order_go_out_once",
+        "broker/alpaca.py",
+        "the client's own transport is not used",
+        (
+            'mounts={"all://": ProxyTransport(internal_proxy_url(proxy))} if proxy is not None else None,',
+            "proxy=internal_proxy_url(proxy) if proxy is not None else None,",
+        ),
+    ),
+    b(
+        "BL-1",
+        "unit/test_broker_client_lines.py::test_client_lines_one_that_opens_is_not_touched_by_a_failure_beside_it",
+        "broker/alpaca.py",
+        "the client goes past the proxy",
+        (
+            'mounts={"all://": ProxyTransport(internal_proxy_url(proxy))} if proxy is not None else None,',
+            'mounts={"all://": httpx.HTTPTransport(trust_env=False)} if proxy is not None else None,',
+        ),
+    ),
+    b(
+        "BL-1",
+        "unit/test_broker_client_lines.py::test_client_lines_their_number_does_not_grow_with_the_failures",
+        "broker/lines.py",
+        "the line of a failed request is not closed",
+        ("                self._line.close()\n            raise", "                pass\n            raise"),
+    ),
+    b(
+        "BL-1",
+        "unit/test_broker_client_lines.py::test_client_lines_an_error_of_another_kind_leaves_none_behind",
+        "broker/lines.py",
+        "only the library's own errors close the line",
+        ("except BaseException:", "except httpcore.ConnectError:"),
+    ),
+    b(
+        "BL-1",
+        "unit/test_broker_client_lines.py::test_client_lines_only_the_line_of_a_failed_request_is_closed_and_its_error_told[taken by another]",
+        "broker/lines.py",
+        "a line that another request took is closed too",
+        ("except httpcore.ConnectionNotAvailable:", "except ZeroDivisionError:"),
+    ),
+    b(
+        "BL-1",
+        "unit/test_broker_client_lines.py::test_client_lines_only_the_line_of_a_failed_request_is_closed_and_its_error_told[its close fails too]",
+        "broker/lines.py",
+        "the error of the close hides the request's own",
+        ("contextlib.suppress(Exception)", "contextlib.nullcontext()"),
+    ),
+    b(
+        "BL-1",
+        "unit/test_broker_client_lines.py::test_client_lines_the_way_out_and_its_limits_are_the_librarys_own",
+        "broker/lines.py",
+        "the environment may name another authority",
+        ("trust_env=False", "trust_env=True"),
+    ),
+    b(
+        "BL-1",
+        "unit/test_broker_client_lines.py::test_client_lines_without_that_place_the_transport_is_the_librarys_own[create_connection]",
+        "broker/lines.py",
+        "a library without that place stops the start",
+        ("if pool is not None and create is not None:", "if pool is not None:"),
+    ),
+    b(
         "RL-1",
         "unit/test_list_after_restart.py::test_rl1_a_bare_contract_has_its_stop_as_soon_as_the_old_lease_is_over",
         "oms/manager.py",

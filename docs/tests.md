@@ -3323,6 +3323,25 @@ The journal could not take the disarm and the file that did is damaged. A restar
 - `test_fv2_after_a_disarm_a_damaged_disarm_file_and_a_restart_the_next_automatic_arming_is_refused` (unit/test_auto_arm_holes.py)
 - `test_fv2_the_file_is_whole_again_also_when_the_journal_had_the_same_disarm`
 
+## BL-1: the broker client's lines through the proxy (unit/test_broker_client_lines.py)
+
+A request that fails closes its own line, and no other request's. The adapter and the library are the real ones.
+
+- `test_client_lines_after_a_bad_time_the_next_read_and_the_next_order_go_out_once`
+- `test_client_lines_the_same_when_each_was_given_up_after_its_time`
+- `test_client_lines_an_order_that_failed_is_not_sent_again_and_the_next_goes_out_once`
+- `test_client_lines_after_a_bad_time_five_questions_share_one_line`
+- `test_client_lines_none_is_left_behind_and_the_error_is_the_requests_own`
+- `test_client_lines_their_number_does_not_grow_with_the_failures`
+- `test_client_lines_a_slow_answer_is_not_cut_by_failures_beside_it`
+- `test_client_lines_one_that_opens_is_not_touched_by_a_failure_beside_it`
+- `test_client_lines_two_at_once_one_fails_and_the_order_goes_out_once`
+- `test_client_lines_an_error_of_another_kind_leaves_none_behind`
+- `test_client_lines_only_the_line_of_a_failed_request_is_closed_and_its_error_told`
+- `test_client_lines_the_pinned_library_has_the_place_this_needs`
+- `test_client_lines_without_that_place_the_transport_is_the_librarys_own`
+- `test_client_lines_the_way_out_and_its_limits_are_the_librarys_own`
+
 ## RL-1: the order list after a restart with every routine call used (unit/test_list_after_restart.py)
 
 A contract bought around a restart stood without a stop for 202 s: the list that must be read first waited for a call.
