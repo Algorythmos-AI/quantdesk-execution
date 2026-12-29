@@ -47,6 +47,7 @@ L_UNREAD = "unit/test_database_lost_unread_stop.py"
 RB = "unit/test_read_backoff.py"
 LN = "unit/test_database_lost_lines.py"
 LA = "unit/test_database_lost_age.py"
+LS = "unit/test_database_lost_slow.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
 LO = "unit/test_database_lost_reopened.py"
@@ -13753,6 +13754,65 @@ BREAKS += [
         "risk/database_lost.py",
         "the cut-off is 70 s however slow the broker is",
         ("        return min(CUT_OFF_S, room)", "        return CUT_OFF_S"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_one_slow_call_does_not_keep_the_rule_from_selling[1-20.0-3.9]",
+        "risk/database_lost.py",
+        "one slow call of the last two minutes counts for every coming call",
+        ("list(self._calls)[-SELL_CALLS:]", "list(self._calls)"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_the_store_lost_half_an_hour_before_the_forced_close_leaves_nothing_open_at_the_bell[one of 4.5 s-a half day]",
+        "risk/database_lost.py",
+        "one slow call keeps the trade open past the close",
+        ("list(self._calls)[-SELL_CALLS:]", "list(self._calls)"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_slow_call_is_forgotten_once_as_many_as_an_exit_makes_were_quick",
+        "risk/database_lost.py",
+        "one quick call makes a slow one forgotten",
+        ("list(self._calls)[-SELL_CALLS:]", "list(self._calls)[-1:]"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_with_two_trades_the_slowest_call_of_two_minutes_counts",
+        "risk/database_lost.py",
+        "with two trades a slow call is forgotten too",
+        ("        if part or self._way_back_calls() > TAKE_BACK_CALLS:", "        if part:"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_with_a_second_stop_the_slowest_call_of_two_minutes_counts",
+        "risk/database_lost.py",
+        "beside a second stop a slow call is forgotten too",
+        ("        if part or self._way_back_calls() > TAKE_BACK_CALLS:", "        if part:"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_for_a_part_the_slowest_call_of_two_minutes_counts",
+        "risk/database_lost.py",
+        "for a part a slow call is forgotten too",
+        (
+            "        if part or self._way_back_calls() > TAKE_BACK_CALLS:",
+            "        if self._way_back_calls() > TAKE_BACK_CALLS:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_the_cut_off_leaves_three_calls_of_the_longest_kind_inside_the_window",
+        "risk/database_lost.py",
+        "a later cut-off leaves no time for three calls of the longest kind",
+        ("CUT_OFF_S: Final = 70.0", "CUT_OFF_S: Final = 75.0"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_broker_that_turns_slow_at_any_moment_leaves_the_time_to_rest_the_stop[0.2-13.05]",
+        "risk/database_lost.py",
+        "the last guard and the cut-off are gone: an exit goes at any time of the outage",
+        ("        return age + wait_s + ahead", "        return False and age + wait_s + ahead"),
     ),
     b(
         "DB-3",

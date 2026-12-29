@@ -231,8 +231,12 @@ A trade still open by then has only its stop at the broker. So:
 
 A second stop of a trade (left by the lost sell of a part) adds three calls, here and wherever else an exit's way back is
 counted (`OMS.second_stop_calls`). The five calls: ask for the sell's cancel, read it cancelled, read the position, rest the stop, read it back. The 5 s: a
-renewal that fails (2 s), the wait between two polls (2 s), a cancel's landing (1 s). The slowest call is the one measured
-over the last two minutes; with none measured, 10 s. And an exit starts only if the five calls up to its sell still fit
+renewal that fails (2 s), the wait between two polls (2 s), a cancel's landing (1 s). The slowest call is the slowest of the
+last five, as many as an exit makes up to its sell; with none measured, 10 s. So one slow reply is forgotten once five quick
+ones have followed. That is safe for one trade: a cancel or a sell sent just before 70 s and the two calls after it, each
+of the longest a call can take (3.05 s to connect, 10 s to read), end at 109.2 s, and the stop is still sent inside the
+window. With more trades, beside a second stop, or for the sale of a part 70 s do not leave that time: there the slowest
+call of the last two minutes counts. And an exit starts only if the five calls up to its sell still fit
 before the cut-off, a stop's cancel only if the three calls up to its sell do. For one trade:
 
 | Slowest broker call | Cut-off | What happens (simulated clock, sell never fills) |
@@ -242,7 +246,7 @@ before the cut-off, a stop's cancel only if the three calls up to its sell do. F
 | 5 s | 60 s | five calls from 45 s end at 70 s: the stop is never touched |
 | 10 s | 35 s | before the start: the stop is never touched |
 
-A fixed 70 s would not hold: with 10 s calls the stop would be read back at 70 + 50 = 120 s, after the window. Against a
+A fixed 70 s alone would not do: with 10 s calls the stop would be read back at 70 + 50 = 120 s, after the window. Against a
 real Postgres (broker calls of 0.15 s, cancels landing in 0.5 s) the stop was back at 70.9 to 75.3 s, 34.7 to 39.1 s before
 the end, in two runs each with the server paused, stopped and its network link cut.
 
@@ -677,10 +681,14 @@ stop; due at 60 s, one of 45 s did. Between 30 and 45 s and between 45 and 60 s 
 (06194b5) sells there with cancels of up to 60 s (due at 10 s) and 45 s (due at 60 s), partly after 70 s, when a sell could no
 longer be taken back in time; due at 60 s with a cancel of 60 s it does not sell either, and has no stop.
 
-One broker read of 5 s or more without an answer that ends up to 30 s before the loss keeps the rule from selling at all, for
-the slowest call of the last two minutes sets the cut-off; the stop stays. One that ends 60 s before the loss only delays it:
-sold at 63 s and not at 49 s. One that ends 80 s or more before it changes nothing, nor does a read of 3 s. Between 30 and 60 s
-before the loss it was not measured.
+One slow broker reply, of up to 13 s, no longer keeps the rule from selling, unless it comes within a few calls of the start.
+A broker that takes about 4 s or more for every call still does: nothing is sold, and the stop stays, for an option until
+the close, since it is a day order.
+
+*Known limit, a broker that falls silent.* Once the stop's cancel is out and the broker answers nothing more, neither a sell
+nor a new stop is sent: the old one may still rest. If it answers again before the window ends, the stop goes back. If not,
+the trade has none until the store is back, and `NO_KNOWN_STOP` is paged. With two trades, a broker that turns from quick to
+13 s a call between the cancels and the cut-off can leave one of them so too, though it answers every call.
 
 **A fill without its price.** What the broker tells as filled counts as sold at once, also when it gives no price yet: no
 sell and no new stop goes out for that lot. Any other lot of the trade is closed or protected as usual. The price stays

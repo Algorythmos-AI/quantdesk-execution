@@ -2718,6 +2718,18 @@ unit/test_database_lost_unread_stop.py, a cancelled stop whose end the gateway d
 - `test_db3_the_page_counts_from_the_last_time_the_trade_became_bare`
 - `test_db3_a_store_that_comes_and_goes_does_not_start_the_count_again`
 - `test_db3_a_restart_between_the_cancel_and_its_landing_puts_the_stop_back_once_the_lease_is_there`
+- `test_db3_one_slow_call_does_not_keep_the_rule_from_selling`
+- `test_db3_one_slow_call_half_an_hour_before_the_forced_close_leaves_nothing_open_at_the_bell`
+- `test_db3_a_slow_call_is_forgotten_once_as_many_as_an_exit_makes_were_quick`
+- `test_db3_with_two_trades_the_slowest_call_of_two_minutes_counts`
+- `test_db3_with_a_second_stop_the_slowest_call_of_two_minutes_counts`
+- `test_db3_for_a_part_the_slowest_call_of_two_minutes_counts`
+- `test_db3_a_broker_that_turns_slow_at_any_moment_leaves_the_time_to_rest_the_stop`
+- `test_db3_the_cut_off_leaves_three_calls_of_the_longest_kind_inside_the_window`
+- `test_db3_a_broker_with_a_slow_call_now_and_then_never_ends_without_the_stop`
+- `test_one_slow_reply_does_not_cancel_the_sale`
+- `test_with_no_buyer_the_stop_is_back_before_the_window_ends`
+- `test_a_broker_that_is_slow_all_the_time_never_costs_the_stop`
 
 unit/test_database_lost_lines.py, single conditions of the rule for a lost store:
 

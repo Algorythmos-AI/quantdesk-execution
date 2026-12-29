@@ -12,7 +12,7 @@ import pytest
 from quantdesk_core.clock import ET
 
 from doubles.rig import OCC
-from quantdesk_execution.broker.base import CALL_CONNECT_S, CALL_READ_S
+from quantdesk_execution.broker.base import CALL_CONNECT_S, CALL_READ_S, TransportError
 from quantdesk_execution.risk.database_lost import CUT_OFF_S
 from unit.test_database_lost import WINDOW_S, Sim
 
@@ -78,17 +78,36 @@ def test_db3_one_slow_call_does_not_keep_the_rule_from_selling(
     assert s.working("stop") == []
 
 
-@pytest.mark.parametrize("day", [(2026, 12, 1, 15, 20), (2026, 12, 24, 12, 20)], ids=["a full day", "a half day"])
-def test_db3_one_slow_call_half_an_hour_before_the_forced_close_leaves_nothing_open_at_the_bell(
-    tmp_path: Path, day: tuple[int, int, int, int, int]
+DAYS = pytest.mark.parametrize("day", [(2026, 12, 1, 15, 20), (2026, 12, 24, 12, 20)], ids=["a full day", "a half day"])
+
+
+@DAYS
+@pytest.mark.parametrize("call_s", [0.2, 4.5, 10.0], ids=["no slow reply", "one of 4.5 s", "one of 10 s"])
+def test_db3_the_store_lost_half_an_hour_before_the_forced_close_leaves_nothing_open_at_the_bell(
+    tmp_path: Path, day: tuple[int, int, int, int, int], call_s: float
 ) -> None:
     s = Slow(tmp_path, now=dt.datetime(*day, tzinfo=ET))
     s.sells_fill = True
     s.lose()
-    s.call_s = one_slow(20.0, 4.5)
+    s.call_s = one_slow(20.0, call_s)
     s.run(45 * 60)
     assert s.r.b.held_qty(OCC) == 0 and s.t.state == "closed"
     assert not any("CANNOT_CLOSE" in p for p in s.r.pages)
+
+
+@DAYS
+def test_db3_the_store_lost_before_the_forced_close_with_a_broker_slow_all_the_time_stays_open_and_is_paged(
+    tmp_path: Path, day: tuple[int, int, int, int, int]
+) -> None:
+    """The known limit: nothing is sold, the forced close included. The stop is a day order: it ends at the bell."""
+    s = Slow(tmp_path, now=dt.datetime(*day, tzinfo=ET))
+    s.sells_fill = True
+    s.lose()
+    s.call_s = lambda _age, _name: 4.5
+    s.run(45 * 60)
+    assert s.r.b.held_qty(OCC) == 1 and s.stop_rests() and s.sent("cancel", "stop") == []
+    assert [x.tif for x in s.working("stop")] == ["day"]
+    assert any("CANNOT_CLOSE" in p for p in s.r.pages)
 
 
 def test_db3_a_slow_call_is_forgotten_once_as_many_as_an_exit_makes_were_quick(tmp_path: Path) -> None:
@@ -100,6 +119,37 @@ def test_db3_a_slow_call_is_forgotten_once_as_many_as_an_exit_makes_were_quick(t
     assert rule.cut_off_s() == 110 - 20 - 5 - 5 * 10
     rule.took(0.2)
     assert rule.cut_off_s() == CUT_OFF_S
+
+
+@pytest.mark.parametrize("why", ["BACKING_OFF", "RATE_BUDGET"])
+@pytest.mark.parametrize("path", ["the view", "an exit"])
+def test_db3_a_read_the_adapter_did_not_make_says_nothing_of_the_broker(tmp_path: Path, path: str, why: str) -> None:
+    """Refused unsent it takes no time: five of them would make a slow broker look quick."""
+    s = Slow(tmp_path)
+    rule = s.r.gw.database_lost
+
+    def refused() -> None:
+        raise TransportError(why)
+
+    rule.took(10.0)
+    for _ in range(5):
+        with pytest.raises(TransportError):
+            s.r.gw._timed("positions", refused) if path == "the view" else rule.timed(refused)
+    assert rule.cut_off_s() == 110 - 20 - 5 - 5 * 10
+
+
+def test_db3_a_list_refused_after_a_slow_first_page_counts_as_a_slow_call(tmp_path: Path) -> None:
+    s = Slow(tmp_path)
+    rule = s.r.gw.database_lost
+    _then_quick(s)
+
+    def refused() -> None:
+        s.r.clock.t += dt.timedelta(seconds=8)
+        raise TransportError("RATE_BUDGET")
+
+    with pytest.raises(TransportError):
+        rule.timed(refused)
+    assert rule.cut_off_s() == 110 - 20 - 5 - 5 * 8
 
 
 def _then_quick(s: Sim) -> None:
@@ -114,6 +164,20 @@ def test_db3_with_two_trades_the_slowest_call_of_two_minutes_counts(tmp_path: Pa
     s.r.entered(symbol="ABC")
     _then_quick(s)
     assert s.r.gw.database_lost.cut_off_s() == 110 - 20 - 5 - 10 * 10
+
+
+@pytest.mark.parametrize("turns", [49, 51, 55, 61])
+def test_db3_two_trades_after_a_slow_reply_keep_their_stops_when_the_broker_turns_slow(
+    tmp_path: Path, turns: int
+) -> None:
+    s = Slow(tmp_path)
+    s.r.entered(symbol="ABC", qty=1)
+    s.lose()
+    early = one_slow(20.0, 10.0)
+    s.call_s = lambda age, name: LONGEST_S if age >= turns else early(age, name)
+    s.run(WINDOW_S + 40)
+    held = [t for t in s.r.oms.active() if t.held > 0]
+    assert len(held) == 2 and all([x.type for x in s.r.b.working(t.symbol)] == ["stop"] for t in held)
 
 
 def test_db3_with_a_second_stop_the_slowest_call_of_two_minutes_counts(tmp_path: Path, monkeypatch: Any) -> None:

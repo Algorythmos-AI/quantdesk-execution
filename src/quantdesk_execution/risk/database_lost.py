@@ -56,7 +56,7 @@ from quantdesk_execution.broker.base import CALL_READ_S, TransportError
 from quantdesk_execution.broker.budget import WAY_BACK_CALLS
 from quantdesk_execution.lease.lease import LOST_S
 from quantdesk_execution.oms.manager import DATABASE_LOST, HELD_DATABASE_LOST
-from quantdesk_execution.oms.sender import SELL_CALLS, Outage
+from quantdesk_execution.oms.sender import NOT_SENT, SELL_CALLS, Outage
 from quantdesk_execution.oms.trades import Trade
 from quantdesk_execution.types import Quote
 
@@ -112,11 +112,14 @@ class DatabaseLost(Outage):
 
     # ---- what the exit path asks (oms/sender.py `Outage`) --------------------------------------------------------
     def timed[T](self, call: Callable[[], T]) -> T:
-        start = self.gw.monotonic()
+        start, unsent = self.gw.monotonic(), False
         try:
             return call()
+        except TransportError as e:
+            unsent = e.args[:1] in NOT_SENT
+            raise
         finally:
-            self.took(self.gw.monotonic() - start)
+            self.took(self.gw.monotonic() - start, unsent)
 
     def late(self, ahead: int = 0, wait_s: float = 0.0, at_once: bool = False) -> bool:
         """Counted from FAILED_RENEWALS missed renewals on, or from START_S: one missed renewal beside one slow broker
@@ -193,8 +196,11 @@ class DatabaseLost(Outage):
         return (self.gw.now() - q.ts).total_seconds() <= self.gw.lim.max_quote_age_s(option)
 
     # ---- the cut-off ---------------------------------------------------------------------------------------------
-    def took(self, seconds: float) -> None:
-        self._calls.append((self.gw.monotonic(), seconds))
+    def took(self, seconds: float, unsent: bool = False) -> None:
+        """`unsent`: a read the adapter refused to make (NOT_SENT). It says nothing of the broker, so it never makes the
+        calls look quicker; time it did take, on earlier pages of a list, counts."""
+        if not unsent or seconds > self._pace_s():
+            self._calls.append((self.gw.monotonic(), seconds))
 
     def _call_s(self) -> float:
         """The slowest broker call of the last RECENT_S; with none, the longest one can take."""
