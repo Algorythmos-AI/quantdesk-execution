@@ -2742,6 +2742,11 @@ unit/test_database_lost_unread_stop.py, a cancelled stop whose end the gateway d
 - `test_db3_a_stop_whose_cancel_the_broker_refuses_is_still_kept`
 - `test_db3_the_quick_calls_of_an_exit_count`
 - `test_db3_for_a_part_the_cut_off_itself_is_the_careful_one`
+- `test_db3_the_cut_off_is_in_force_from_the_start_on`
+- `test_db3_at_the_cut_off_itself_it_is_late`
+- `test_db3_the_wait_before_a_look_counts`
+- `test_db3_with_no_call_measured_the_longest_read_counts`
+- `test_db3_an_entry_that_holds_nothing_yet_is_no_second_trade`
 - `test_a_broker_that_is_slow_all_the_time_never_costs_the_stop`
 
 unit/test_database_lost_lines.py, single conditions of the rule for a lost store:
