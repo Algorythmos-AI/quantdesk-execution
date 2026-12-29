@@ -236,7 +236,9 @@ last five, as many as an exit makes up to its sell; with none measured, 10 s. So
 ones have followed. That is safe for one trade: a cancel or a sell sent just before 70 s and the two calls after it, each
 of the longest a call can take (3.05 s to connect, 10 s to read), end at 109.2 s, and the stop is still sent inside the
 window. With more trades, beside a second stop, or for the sale of a part 70 s do not leave that time: there the slowest
-call of the last two minutes counts. And an exit starts only if the five calls up to its sell still fit
+call of the last two minutes counts. The cut-off can so move back later within one outage. A stop read back before
+that counts as kept (`DATABASE_LOST_STOP_KEPT`) only while no cancel of it is out; taken after all, it is put back, or its
+absence paged, anew. And an exit starts only if the five calls up to its sell still fit
 before the cut-off, a stop's cancel only if the three calls up to its sell do. For one trade:
 
 | Slowest broker call | Cut-off | What happens (simulated clock, sell never fills) |
