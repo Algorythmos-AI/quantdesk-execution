@@ -13845,9 +13845,9 @@ BREAKS += [
     ),
     b(
         "DB-3",
-        f"{LS}::test_db3_a_stop_is_told_as_kept_only_while_it_rests[False-10.0]",
+        f"{LS}::test_db3_a_trade_without_a_stop_is_paged_as_early_after_a_slow_reply_as_without_one[6.0]",
         "risk/database_lost.py",
-        "a stop read back before its cancel is still told as kept",
+        "a stop read back before its cancel still counts as kept while the cancel is out",
         (
             '        return not any(oms._cancel_asked(i) for i in [stop, *(x.broker_id or "" for x in oms._stop_legs(t))])',
             "        return True",
@@ -13857,11 +13857,8 @@ BREAKS += [
         "DB-3",
         f"{LS}::test_db3_in_a_second_outage_a_stop_is_told_as_kept_only_while_it_rests",
         "risk/database_lost.py",
-        "the same in a second outage",
-        (
-            '        return not any(oms._cancel_asked(i) for i in [stop, *(x.broker_id or "" for x in oms._stop_legs(t))])',
-            "        return True",
-        ),
+        "in a second outage the page is sent for every trade once read back",
+        ("if self._is_kept(t)]", "]"),
     ),
     b(
         "DB-3",
