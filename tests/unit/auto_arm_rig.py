@@ -36,6 +36,7 @@ class AutoRig(Rig):
     (called for the `auto` object) and `take_sink` (called with each report; returns `(http status, codes)`, as
     `ApiClient.report_take` does); both are read at every call, so they may be set after the rig is built."""
 
+    lifts_one_entry = False  # the limit is one of the rules these tests are about: a test that lifts it says so
     decisions: Path
     auto: dict[str, Any]
     take_reports: list[dict[str, Any]]

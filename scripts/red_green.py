@@ -24819,9 +24819,9 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{AG}::test_hook_first_night_an_entry_for_ten_is_one_contract",
+        f"{ACP}::test_cap_the_owners_file_put_there_in_the_night_changes_no_quantity",
         "gateway.py",
-        "the first night's quantity is the engine's",
+        "the quantity of a night taken with the cap is the engine's",
         ("self.auto.cap_qty(self.arming, d.size.qty)", "d.size.qty"),
     ),
     b(
@@ -25257,7 +25257,7 @@ BREAKS += [
     ),
     b(
         "AUTOARM",
-        f"{ACP}::test_cap_the_owners_file_counts_from_the_next_arming_on",
+        f"{ACP}::test_cap_the_owners_file_taken_away_holds_the_chains_own_cap_at_once",
         "auto_arm/chain.py",
         "the owner's file taken away leaves the cap off",
         ("return n.capped or first_night.capped(self.data_dir, today)", "return n.capped"),
@@ -28335,6 +28335,170 @@ BREAKS += [
             "                return None\n            raise\n        got = parse_position(p)",
             "                return None\n            raise\n        if p is None:\n            return None\n        got = parse_position(p)",
         ),
+    ),
+]
+
+OE = "unit/test_one_entry_every_arming.py"
+# One entry a New York day, of one contract, whoever armed: in the gateway's own entry path, and in nothing else.
+BREAKS += [
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_an_entry_under_the_automatic_arming_counts_for_the_owners_arming[False]",
+        "gateway.py",
+        "the gateway never asks for the one entry a day",
+        ("        if one_entry and self._one_entry_used():\n", "        if False:\n"),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_an_entry_under_the_automatic_arming_counts_for_the_owners_arming[True]",
+        "gateway.py",
+        "after a restart the day's entry is not refused",
+        ("        if one_entry and self._one_entry_used():\n", "        if False:\n"),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_the_owners_arming_sends_one_contract",
+        "gateway.py",
+        "the limit holds under the automatic arming alone",
+        (
+            "capped(self.data_dir, self.ny_date())  # whoever",
+            "capped(self.data_dir, self.ny_date()) and auto_arm.is_auto(self.arming)  # whoever",
+        ),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_the_owners_arming_sends_one_contract",
+        "gateway.py",
+        "the owner's arming is not cut to one contract",
+        ("            qty = auto_arm.first_night.cap(qty)\n", "            pass\n"),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_the_days_entry_counts_after_it_was_sold",
+        "gateway.py",
+        "the count reads a folder the order service writes no trade to",
+        ("one_entry_used(self.oms.store.root, ", "one_entry_used(self.data_dir, "),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_an_entry_that_never_filled_counts",
+        "gateway.py",
+        "an entry with no fill does not use the day",
+        ("one_entry_used(self.oms.store.root, ", "one_entry_used(self.data_dir, "),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_a_trade_still_open_from_an_earlier_day_counts[open]",
+        "gateway.py",
+        "a trade open from an earlier day does not count",
+        ("            or bool(self.oms.active())\n", ""),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_any_position_at_the_broker_counts[1]",
+        "gateway.py",
+        "a position at the broker does not count",
+        ("            or any(p.is_held for p in self.positions.values())\n", ""),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_any_position_at_the_broker_counts[0.4]",
+        "gateway.py",
+        "a fraction of a share is no position",
+        (
+            "any(p.is_held for p in self.positions.values())\n            or any(o",
+            "any(p.qty != 0 for p in self.positions.values())\n            or any(o",
+        ),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_any_working_buy_at_the_broker_counts",
+        "gateway.py",
+        "a working buy at the broker does not count",
+        ('            or any(o.side != "sell" for o in self.open_orders)\n', ""),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_a_broker_row_that_says_nothing_refuses[orders]",
+        "gateway.py",
+        "an orders row that could not be read is no order",
+        ("            or not self._view_whole\n", ""),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_a_broker_row_that_says_nothing_refuses[positions]",
+        "gateway.py",
+        "a positions row that could not be read is no position",
+        ("            or not self._view_whole\n", ""),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_a_trades_folder_that_cannot_be_listed_refuses",
+        "auto_arm/first_night.py",
+        "a trades folder that cannot be listed is an unused day",
+        ("    return n is None or n >= 1\n", "    return n is not None and n >= 1\n"),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_the_owners_file_after_a_clean_night_lifts_it_for_the_owners_arming_too",
+        "gateway.py",
+        "the owner's file does not lift the limit",
+        ("one_entry = auto_arm.first_night.capped(self.data_dir, self.ny_date())", "one_entry = True"),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_never_holds_a_sale_a_stop_or_a_kill[exit]",
+        "gateway.py",
+        "the one entry a day refuses what is not an entry",
+        (
+            '            return Result("refused", ["NO_TRADE"])\n        self.standing.asked(',
+            '            return Result("refused", ["NO_TRADE"])\n        if self._one_entry_used():\n            return Result("refused", [auto_arm.ONE_ENTRY])\n        self.standing.asked(',
+        ),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_never_holds_a_sale_a_stop_or_a_kill[flatten]",
+        "gateway.py",
+        "the one entry a day refuses what is not an entry",
+        (
+            '            return Result("refused", ["NO_TRADE"])\n        self.standing.asked(',
+            '            return Result("refused", ["NO_TRADE"])\n        if self._one_entry_used():\n            return Result("refused", [auto_arm.ONE_ENTRY])\n        self.standing.asked(',
+        ),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_never_holds_a_sale_a_stop_or_a_kill[raised_stop]",
+        "gateway.py",
+        "the one entry a day refuses what is not an entry",
+        (
+            '            return Result("refused", ["NO_TRADE"])\n        self.standing.asked(',
+            '            return Result("refused", ["NO_TRADE"])\n        if self._one_entry_used():\n            return Result("refused", [auto_arm.ONE_ENTRY])\n        self.standing.asked(',
+        ),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{OE}::test_one_entry_never_holds_a_sale_a_stop_or_a_kill[kill]",
+        "gateway.py",
+        "the one entry a day holds a kill",
+        (
+            "                self.kill.apply(list(self.engines)",
+            "                self._one_entry_used() or self.kill.apply(list(self.engines)",
+        ),
+    ),
+    b(
+        "ONE-ENTRY",
+        "unit/test_auto_arm_gateway.py::test_hook_first_night_an_entry_for_ten_is_one_contract",
+        "gateway.py",
+        "the first night's quantity is the engine's: neither the chain nor the gateway cuts it",
+        ("self.auto.cap_qty(self.arming, d.size.qty)", "d.size.qty"),
+        ("            qty = auto_arm.first_night.cap(qty)\n", "            pass\n"),
+    ),
+    b(
+        "ONE-ENTRY",
+        f"{ACP}::test_cap_the_owners_own_arming_has_it_too",
+        "gateway.py",
+        "with a chain wired, the owner's arming has no one entry a day",
+        ("        if one_entry and self._one_entry_used():\n", "        if False:\n"),
     ),
 ]
 
