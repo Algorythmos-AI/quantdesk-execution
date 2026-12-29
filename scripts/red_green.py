@@ -47,6 +47,7 @@ L_UNREAD = "unit/test_database_lost_unread_stop.py"
 RB = "unit/test_read_backoff.py"
 LN = "unit/test_database_lost_lines.py"
 LA = "unit/test_database_lost_age.py"
+LS = "unit/test_database_lost_slow.py"
 LG = "unit/test_database_lost_given_up.py"
 LV = "unit/test_database_lost_delivery.py"
 LO = "unit/test_database_lost_reopened.py"
@@ -11845,7 +11846,8 @@ BREAKS += [
         "gateway.py",
         "a read that raises is not timed",
         (
-            "        try:\n            return call()\n        finally:\n            self._view_reads",
+            "        try:\n            return call()\n        except TransportError as e:\n"
+            "            unsent = e.args[:1] in NOT_SENT\n            raise\n        finally:\n            self._view_reads",
             "        if True:\n            got = call()\n            self._view_reads",
         ),
         (
@@ -13753,6 +13755,148 @@ BREAKS += [
         "risk/database_lost.py",
         "the cut-off is 70 s however slow the broker is",
         ("        return min(CUT_OFF_S, room)", "        return CUT_OFF_S"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_one_slow_call_does_not_keep_the_rule_from_selling[1-20.0-3.9]",
+        "risk/database_lost.py",
+        "one slow call of the last two minutes counts for every coming call",
+        ("list(self._calls)[-SELL_CALLS:]", "list(self._calls)"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_the_store_lost_half_an_hour_before_the_forced_close_leaves_nothing_open_at_the_bell[one of 4.5 s-a half day]",
+        "risk/database_lost.py",
+        "one slow call keeps the trade open past the close",
+        ("list(self._calls)[-SELL_CALLS:]", "list(self._calls)"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_slow_call_is_forgotten_once_as_many_as_an_exit_makes_were_quick",
+        "risk/database_lost.py",
+        "one quick call makes a slow one forgotten",
+        ("list(self._calls)[-SELL_CALLS:]", "list(self._calls)[-1:]"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_with_two_trades_the_slowest_call_of_two_minutes_counts",
+        "risk/database_lost.py",
+        "with two trades a slow call is forgotten too",
+        ("        if part or self._way_back_calls() > TAKE_BACK_CALLS:", "        if part:"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_with_a_second_stop_the_slowest_call_of_two_minutes_counts",
+        "risk/database_lost.py",
+        "beside a second stop a slow call is forgotten too",
+        ("        if part or self._way_back_calls() > TAKE_BACK_CALLS:", "        if part:"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_for_a_part_the_slowest_call_of_two_minutes_counts",
+        "risk/database_lost.py",
+        "for a part a slow call is forgotten too",
+        (
+            "        if part or self._way_back_calls() > TAKE_BACK_CALLS:",
+            "        if self._way_back_calls() > TAKE_BACK_CALLS:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_the_cut_off_leaves_three_calls_of_the_longest_kind_inside_the_window",
+        "risk/database_lost.py",
+        "a later cut-off leaves no time for three calls of the longest kind",
+        ("CUT_OFF_S: Final = 70.0", "CUT_OFF_S: Final = 75.0"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_broker_that_turns_slow_at_any_moment_leaves_the_time_to_rest_the_stop[0.2-13.05]",
+        "risk/database_lost.py",
+        "the last guard and the cut-off are gone: an exit goes at any time of the outage",
+        ("        return age + wait_s + ahead", "        return False and age + wait_s + ahead"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_read_the_adapter_did_not_make_says_nothing_of_the_broker[the view-BACKING_OFF]",
+        "gateway.py",
+        "a read of the view refused unsent counts as a quick call",
+        ("            unsent = e.args[:1] in NOT_SENT", "            unsent = e.args[:1] == ()"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_read_the_adapter_did_not_make_says_nothing_of_the_broker[an exit-RATE_BUDGET]",
+        "risk/database_lost.py",
+        "a read of an exit refused unsent counts as a quick call",
+        ("            unsent = e.args[:1] in NOT_SENT", "            unsent = e.args[:1] == ()"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_list_refused_after_a_slow_first_page_counts_as_a_slow_call",
+        "risk/database_lost.py",
+        "the time a refused list did take is lost",
+        ("        if not unsent or seconds > self._pace_s():", "        if not unsent:"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_two_trades_after_a_slow_reply_keep_their_stops_when_the_broker_turns_slow[51]",
+        "risk/database_lost.py",
+        "with two trades a slow call is forgotten too",
+        ("        if part or self._way_back_calls() > TAKE_BACK_CALLS:", "        if part:"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_trade_without_a_stop_is_paged_as_early_after_a_slow_reply_as_without_one[6.0]",
+        "risk/database_lost.py",
+        "a stop read back before its cancel still counts as kept while the cancel is out",
+        (
+            '        return not any(oms._cancel_asked(i) for i in [stop, *(x.broker_id or "" for x in oms._stop_legs(t))])',
+            "        return True",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_in_a_second_outage_a_stop_is_told_as_kept_only_while_it_rests",
+        "risk/database_lost.py",
+        "in a second outage the page is sent for every trade once read back",
+        ("if self._is_kept(t)]", "]"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_stop_is_told_as_kept_only_while_it_rests[False-6.0]",
+        "risk/database_lost.py",
+        "the page is sent for every trade once read back",
+        ("if self._is_kept(t)]", "]"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_a_trade_without_a_stop_is_paged_as_early_after_a_slow_reply_as_without_one[10.0]",
+        "risk/database_lost.py",
+        "a trade once read back is never put back or told again",
+        (
+            "        if not working and self._is_kept(t):",
+            "        if not working and t.stop_broker_id and self._kept.get(t.trade_id) == t.stop_broker_id:",
+        ),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_the_quick_calls_of_an_exit_count",
+        "risk/database_lost.py",
+        "the answered calls of an exit are taken as unsent",
+        ("        start, unsent = self.gw.monotonic(), False", "        start, unsent = self.gw.monotonic(), True"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_for_a_part_the_cut_off_itself_is_the_careful_one",
+        "risk/database_lost.py",
+        "the cut-off of a part is that of the whole",
+        ("self.cut_off_s(at_once)", "self.cut_off_s()"),
+    ),
+    b(
+        "DB-3",
+        f"{LS}::test_db3_for_a_part_the_cut_off_itself_is_the_careful_one",
+        "risk/database_lost.py",
+        "the way back of a part is measured with the last calls only",
+        ("self._way_back_calls() * self._pace_s(part)", "self._way_back_calls() * self._pace_s()"),
     ),
     b(
         "DB-3",

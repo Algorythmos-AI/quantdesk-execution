@@ -1606,12 +1606,15 @@ class Gateway:
     def _timed[T](self, read: str, call: Callable[[], T]) -> T:
         """B1: one of the view's three broker reads, made exactly as before, with the time it took noted for
         `_log_hold`. The time is noted when the read raises too: the slowest read is most often one that timed out."""
-        start = self.monotonic()
+        start, unsent = self.monotonic(), False
         try:
             return call()
+        except TransportError as e:
+            unsent = e.args[:1] in NOT_SENT
+            raise
         finally:
             self._view_reads.append((read, self.monotonic() - start))
-            self.database_lost.took(self.monotonic() - start)
+            self.database_lost.took(self.monotonic() - start, unsent)
             self.database_lost.put_back()  # DB-3: a slow view never stands in front of a sell to be taken back
 
     def _account_gate(self) -> None:
