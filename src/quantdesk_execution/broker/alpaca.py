@@ -49,6 +49,7 @@ from quantdesk_execution.broker.base import (
     TransportError,
 )
 from quantdesk_execution.broker.budget import CLOSING_CALLS, SEND_RESERVE, BudgetExhausted, Pool, RateBudget
+from quantdesk_execution.broker.lines import ProxyTransport
 from quantdesk_execution.broker.ticks import to_tick
 from quantdesk_execution.types import (
     Account,
@@ -264,7 +265,7 @@ class AlpacaBroker:
             follow_redirects=False,
             transport=transport,
             trust_env=False,  # no SSL_CERT_*, .netrc or proxy from the environment near the live key (E25)
-            proxy=internal_proxy_url(proxy) if proxy is not None else None,
+            mounts={"all://": ProxyTransport(internal_proxy_url(proxy))} if proxy is not None else None,
             headers={
                 "APCA-API-KEY-ID": key_id.get_secret_value(),
                 "APCA-API-SECRET-KEY": secret.get_secret_value(),
